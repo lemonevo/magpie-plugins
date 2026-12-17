@@ -1,0 +1,25 @@
+{
+  "name": "magpie-session-manager",
+  "version": "0.1.0",
+  "description": "Local session history for Magpie agents",
+  "type": "module",
+  "keywords": [
+    "magpie-plugin",
+    "magpie-page"
+  ],
+  "engines": {
+    "magpie": ">=0.1.6157"
+  },
+  "magpie": {
+    "page": {
+      "title": "Session Manager",
+      "titles": {
+        "zh": "会话管理",
+        "zh-TW": "工作階段管理"
+      },
+      "file": "page/index.html"
+    },
+    "hooks": "./host.hooks.mjs",
+    "permissions": []
+  }
+}

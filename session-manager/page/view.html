@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="session-token" content="__SESSION_TOKEN__">
+<title>Session Manager</title>
+<link rel="stylesheet" href="style.css">
+<script src="icons/manifest.js"></script>
+<script type="module" src="app.js"></script>
+</head>
+<body>
+<svg class="icon-sprite" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+  <symbol id="i-messages" viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H8l-5 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M8 9h8M8 13h5"/></symbol>
+  <symbol id="i-terminal" viewBox="0 0 24 24"><path d="m5 17 6-5-6-5"/><path d="M12 19h7"/></symbol>
+  <symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a15 15 0 0 1 0 18M12 3a15 15 0 0 0 0 18"/></symbol>
+  <symbol id="i-chevron" viewBox="0 0 24 24"><path d="m8 10 4 4 4-4"/></symbol>
+  <symbol id="i-chevron-up" viewBox="0 0 24 24"><path d="m7 14 5-5 5 5"/></symbol>
+  <symbol id="i-chevron-left" viewBox="0 0 24 24"><path d="m14 7-5 5 5 5"/></symbol>
+  <symbol id="i-chevron-right" viewBox="0 0 24 24"><path d="m10 7 5 5-5 5"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+  <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 11a8 8 0 0 0-14.8-4L3 10"/><path d="M3 5v5h5"/><path d="M4 13a8 8 0 0 0 14.8 4L21 14"/><path d="M21 19v-5h-5"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="m8 5 11 7-11 7z"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></symbol>
+  <symbol id="i-edit" viewBox="0 0 24 24"><path d="M4 20h4L20 8l-4-4L4 16zM13 7l4 4"/></symbol>
+  <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4v11M8 11l4 4 4-4M5 20h14"/></symbol>
+  <symbol id="i-code" viewBox="0 0 24 24"><path d="m8 9-4 3 4 3M16 9l4 3-4 3M14 5l-4 14"/></symbol>
+  <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></symbol>
+  <symbol id="i-bot" viewBox="0 0 24 24"><rect x="4" y="8" width="16" height="12" rx="3"/><path d="M12 4v4M8 13h.01M16 13h.01M8 17h8"/></symbol>
+  <symbol id="i-tool" viewBox="0 0 24 24"><path d="m14 6 4-2 2 2-2 4-7 7-4 1-1-4zM5 19l4-4"/></symbol>
+  <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7h.01"/></symbol>
+  <symbol id="i-grid" viewBox="0 0 24 24"><rect x="4" y="4" width="6" height="6" rx="1.5"/><rect x="14" y="4" width="6" height="6" rx="1.5"/><rect x="4" y="14" width="6" height="6" rx="1.5"/><rect x="14" y="14" width="6" height="6" rx="1.5"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 4.5 4.5L19 6.5"/></symbol>
+  <symbol id="i-settings" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.88l.06.06-2.83 2.83-.06-.06a1.7 1.7 0 0 0-1.88-.34 1.7 1.7 0 0 0-1.03 1.56V21h-4v-.08A1.7 1.7 0 0 0 9 19.37a1.7 1.7 0 0 0-1.88.34l-.06.06-2.83-2.83.06-.06A1.7 1.7 0 0 0 4.63 15 1.7 1.7 0 0 0 3.08 14H3v-4h.08A1.7 1.7 0 0 0 4.63 9a1.7 1.7 0 0 0-.34-1.88l-.06-.06 2.83-2.83.06.06A1.7 1.7 0 0 0 9 4.63h.01A1.7 1.7 0 0 0 10 3.08V3h4v.08A1.7 1.7 0 0 0 15 4.63a1.7 1.7 0 0 0 1.88-.34l.06-.06 2.83 2.83-.06.06A1.7 1.7 0 0 0 19.37 9v.01A1.7 1.7 0 0 0 20.92 10H21v4h-.08A1.7 1.7 0 0 0 19.4 15Z"/></symbol>
+  <symbol id="i-select" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="m8 12 2.5 2.5L16 9"/></symbol>
+  <symbol id="i-file-text" viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h4"/></symbol>
+</svg>
+
+<div class="app-shell">
+  <h1 class="sr-only" data-label="title"></h1>
+
+  <form id="filters" class="toolbar">
+    <div id="agentPicker" class="agent-picker">
+      <button id="agentButton" class="agent-trigger" type="button" aria-haspopup="listbox" aria-expanded="false">
+        <span id="agentGlyph" class="agent-logo agent-all" aria-hidden="true"></span>
+        <span id="agentButtonLabel" class="agent-trigger-label"></span>
+        <span id="agentButtonCount" class="agent-trigger-count"></span>
+        <svg class="icon tail"><use href="#i-chevron"></use></svg>
+      </button>
+      <div id="agentMenu" class="agent-menu" role="listbox" hidden></div>
+    </div>
+    <div class="search-field">
+      <svg class="icon"><use href="#i-search"></use></svg>
+      <input type="search" id="query" autocomplete="off" spellcheck="false">
+      <div id="searchNav" class="search-nav" hidden>
+        <span id="searchPosition" class="search-position"></span>
+        <button id="searchPrev" class="search-nav-button" type="button" title="Previous match" aria-label="Previous match">
+          <svg class="icon"><use href="#i-chevron-up"></use></svg>
+        </button>
+        <button id="searchNext" class="search-nav-button" type="button" title="Next match" aria-label="Next match">
+          <svg class="icon"><use href="#i-chevron"></use></svg>
+        </button>
+      </div>
+    </div>
+    <div class="segmented" role="group">
+      <button type="button" id="sortTime" class="segment active" aria-pressed="true">
+        <svg class="icon"><use href="#i-clock"></use></svg><span data-label="time"></span>
+      </button>
+      <button type="button" id="sortProject" class="segment" aria-pressed="false">
+        <svg class="icon"><use href="#i-folder"></use></svg><span data-label="group"></span>
+      </button>
+    </div>
+    <button type="button" id="refresh" class="icon-button" aria-label="Refresh">
+      <svg class="icon"><use href="#i-refresh"></use></svg>
+    </button>
+    <div class="settings-wrap">
+      <button type="button" id="settingsButton" class="icon-button" aria-haspopup="dialog" aria-expanded="false" aria-label="Settings" title="Settings">
+        <svg class="icon"><use href="#i-settings"></use></svg>
+      </button>
+      <div id="settingsPopover" class="settings-popover" role="dialog" aria-label="Settings" hidden>
+        <div class="settings-title" data-label="settings"></div>
+        <label class="setting-row">
+          <span class="setting-copy">
+            <span class="setting-name" data-label="auto"></span>
+            <span class="setting-hint" data-label="autoHint"></span>
+          </span>
+          <span class="switch">
+            <input type="checkbox" id="auto" checked>
+            <span class="switch-track"></span>
+          </span>
+        </label>
+        <label class="setting-row">
+          <span class="setting-copy">
+            <span class="setting-name" data-label="terminal"></span>
+            <span class="setting-hint" data-label="terminalHint"></span>
+          </span>
+          <span class="select-shell">
+            <svg class="icon lead"><use href="#i-terminal"></use></svg>
+            <select id="terminal"><option>Ghostty</option><option>Terminal</option><option>iTerm</option></select>
+            <svg class="icon tail"><use href="#i-chevron"></use></svg>
+          </span>
+        </label>
+        <label class="setting-row">
+          <span class="setting-copy">
+            <span class="setting-name" data-label="language"></span>
+          </span>
+          <span class="select-shell">
+            <svg class="icon lead"><use href="#i-globe"></use></svg>
+            <select id="lang" aria-label="Language"><option value="en">English</option><option value="zh">简体中文</option></select>
+            <svg class="icon tail"><use href="#i-chevron"></use></svg>
+          </span>
+        </label>
+        <div class="privacy-note">
+          <span class="status-indicator"></span>
+          <span data-label="localOnly"></span>
+        </div>
+      </div>
+    </div>
+    <span id="summary" class="sr-only"></span>
+  </form>
+
+  <div id="statusbar" class="statusbar status-toast" role="status" aria-live="polite">
+    <span class="status-indicator"></span>
+    <span id="status" role="status" aria-live="polite"></span>
+  </div>
+
+  <main class="workspace">
+    <aside id="sidebar" class="sidebar">
+      <div class="pane-heading">
+        <span class="pane-heading-title">
+          <svg class="icon"><use href="#i-messages"></use></svg>
+          <span class="pane-title" data-label="conversations"></span>
+          <span class="pane-count">(<span id="listCount">0</span>)</span>
+        </span>
+        <button id="batchButton" class="pane-icon-button" type="button" aria-pressed="false">
+          <svg class="icon"><use href="#i-select"></use></svg>
+        </button>
+      </div>
+      <div id="rows" class="session-list" tabindex="-1"></div>
+      <nav class="pager" aria-label="Pagination">
+        <button id="prev" class="btn btn-ghost pager-button" type="button">
+          <svg class="icon"><use href="#i-chevron-left"></use></svg><span class="sr-only" data-label="previous"></span>
+        </button>
+        <span id="page" class="pager-info"></span>
+        <button id="next" class="btn btn-ghost pager-button" type="button">
+          <span class="sr-only" data-label="next"></span><svg class="icon"><use href="#i-chevron-right"></use></svg>
+        </button>
+      </nav>
+      <div id="batchBar" class="batch-bar" hidden>
+        <span id="selectedCount" class="batch-count"></span>
+        <button id="bulk" class="btn btn-danger bulk-button" type="button" disabled></button>
+      </div>
+    </aside>
+    <article id="detail" class="detail-pane" tabindex="-1"></article>
+  </main>
+</div>
+</body>
+</html>
