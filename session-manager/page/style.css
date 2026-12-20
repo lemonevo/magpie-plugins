@@ -1375,3 +1375,7 @@ button.source-menu-heading:hover { background: var(--subtle); }
 .chat-only input:focus-visible + .switch-track { outline: 2px solid var(--accent); outline-offset: 3px; }
 .action-bar .chat-only + .btn-danger { margin-left: 0; }
 .chat-empty { color: var(--muted); font-size: 13px; text-align: center; margin: 32px 0; }
+
+.modal-note.permanent-note { white-space: pre-line; line-height: 1.7; color: var(--danger); overflow-wrap: anywhere; }
+.statusbar:has(#status[data-tone="permanent"]) .status-indicator { background: var(--danger); }
+#status[data-tone="permanent"] { color: var(--danger); }

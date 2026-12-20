@@ -205,6 +205,10 @@ const words = {
   zcodeDeleted: ["Sessions deleted. ZCode database backup saved in Trash.", "已删除会话，ZCode 整库备份已移入废纸篓。"],
   deleteAction: ["Delete", "删除"],
   confirmTrashCount: ["Move {count} selected session(s) to the macOS Trash? You can restore them later from Trash.", "将所选的 {count} 个会话移到 macOS 废纸篓？之后可从废纸篓恢复。"],
+  permanentConfirm: ["Permanently delete {count} session(s)?", "永久删除 {count} 个会话？"],
+  permanentAction: ["Delete permanently", "永久删除"],
+  permanentWarning: ["{users} has no trash command. {count} session(s) will be deleted with rm and cannot be restored from Trash.", "{users} 没有 trash 命令。将使用 rm 永久删除 {count} 个会话，无法从废纸篓恢复。"],
+  permanentDone: ["Permanently deleted {count} session(s)", "已永久删除 {count} 个会话"],
   trashSuccess: ["Moved {count} session(s) to the Trash", "已将 {count} 个会话移到废纸篓"],
   done: ["Done", "已完成"],
   createdOn: ["Created {time}", "创建于 {time}"],
@@ -2260,7 +2264,7 @@ function drawDetail({ resetScroll = false, jumpToSearch = true, minimumShown = 0
   panel.scrollTop = resetScroll ? 0 : previousScroll;
 }
 
-function ask(title, initial, note = "") {
+function ask(title, initial, note = "", permanent = false) {
   return new Promise(resolve => {
     const dialog = node("dialog", null, "modal");
     const form = node("form", null, "modal-form");
@@ -2277,7 +2281,7 @@ function ask(title, initial, note = "") {
     }
     const actionRow = node("div", null, "modal-actions");
     const cancel = button(t("cancel"), () => dialog.close("cancel"), true, "", "btn-ghost");
-    const accept = button(t(note ? "deleteAction" : "accept"), null, true, "", note ? "btn-danger" : "btn-primary");
+    const accept = button(t(permanent ? "permanentAction" : note ? "deleteAction" : "accept"), null, true, "", note ? "btn-danger" : "btn-primary");
     accept.type = "submit";
     actionRow.append(cancel, accept);
     form.onsubmit = event => {
@@ -2285,7 +2289,7 @@ function ask(title, initial, note = "") {
       dialog.close("accept");
     };
     form.append(heading);
-    if (note) form.append(node("p", note, "modal-note"));
+    if (note) form.append(node("p", note, permanent ? "modal-note permanent-note" : "modal-note"));
     if (field) form.append(field);
     form.append(actionRow);
     dialog.append(form);
@@ -2316,7 +2320,7 @@ async function action(op, key, args = {}) {
       link.click();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
     }
-    setStatus(result.path ? `${t("done")} · ${result.path}` : t("done"), "success");
+    if (op !== "deletePermanent") setStatus(result.path ? `${t("done")} · ${result.path}` : t("done"), "success");
     if (op === "rename") {
       detailCache.delete(key);
       await load(true, { keepScroll: true });
@@ -2359,10 +2363,24 @@ async function trash(keys, options = {}) {
     if (!server || !state.remoteTrash || sourceInfo.viewer) return;
     note = [server.alias, selectedAccount + "@" + serverAddress(server), note].filter(Boolean).join(" · ");
   }
-  const prior = [selectedSource, selectedAccount];
-  if (!await ask(confirmation, null, note) || prior[0] !== selectedSource || prior[1] !== selectedAccount) return;
+  // Freeze the plan before opening the dialog. Never retry a failed trash as rm.
+  const ownerOf = key => selectedGroup ? key.split("/")[1] : selectedAccount;
+  const permanentKeys = selectedSource ? unique.filter(key => selectedGroup
+    ? state.permanentUsers?.includes(ownerOf(key)) : state.permanentOnly) : [];
+  const permanentUsers = [...new Set(permanentKeys.map(ownerOf))];
+  const count = permanentKeys.length;
+  const rest = unique.length - count;
+  if (count) {
+    confirmation = format("permanentConfirm", { count });
+    note += "\n" + format("permanentWarning", { count, users: permanentUsers.join("、") });
+    if (rest) note += "\n" + format("confirmTrashCount", { count: rest });
+    if (project != null) note += "\n" + displayProject(project);
+  }
+  const prior = [selectedSource, selectedAccount, selectedGroup];
+  if (!await ask(confirmation, null, note, count > 0) || prior[0] !== selectedSource ||
+      prior[1] !== selectedAccount || prior[2] !== selectedGroup) return;
   const previousTone = statusTone;
-  const succeeded = await action("trash", "", { keys: unique });
+  const succeeded = await action(count ? "deletePermanent" : "trash", "", { keys: unique, permanentUsers });
   if (succeeded) {
     for (const key of unique) {
       picked.delete(key);
@@ -2376,7 +2394,10 @@ async function trash(keys, options = {}) {
     const success = project != null
       ? format("clearProjectSuccess", { count: unique.length, project: displayProject(project) })
       : format("trashSuccess", { count: unique.length });
-    setStatus(zcodeCount ? t("zcodeDeleted") : success, "success");
+    if (count) {
+      const moved = rest ? " · " + format("trashSuccess", { count: rest }) : "";
+      setStatus(format("permanentDone", { count }) + moved, "permanent");
+    } else setStatus(zcodeCount ? t("zcodeDeleted") : success, "success");
   } else {
     const message = statusMessage;
     const tone = statusTone || previousTone;
@@ -2628,7 +2649,7 @@ function loadSourceAccounts(source) {
   if (cached && Date.now() - accountUpdated.get(source) < 60000) return Promise.resolve(cached);
   const login = sourceInfo.servers.find(item => item.id === source);
   if (login && sourceInfo.disconnected?.includes(source)) return Promise.resolve([]);
-  if (login?.binary?.endsWith("/bin/reader-v025")) return Promise.resolve([{name:login.user}]);
+  if (/\/bin\/reader-v(?:025|031)$/.test(login?.binary)) return Promise.resolve([{name:login.user}]);
   if (!source && !sourceInfo.multiUser) return Promise.resolve([sourceInfo.current]);
   if (sourceAccountRequests.has(source)) return sourceAccountRequests.get(source);
   sourceAccountErrors.delete(source);
@@ -3096,7 +3117,7 @@ async function addServer(existing) {
     switchingSource = false;
     invalidateAccounts(saved.id);
     await switchSource(saved.id, saved.user);
-    if (saved.binary.endsWith("/.local/share/magpie-session-manager/bin/reader-v025") && statusTone !== "error") setStatus(t("sshPrivate"), "success");
+    if (/\/bin\/reader-v(?:025|031)$/.test(saved.binary) && statusTone !== "error") setStatus(t("sshPrivate"), "success");
   } catch (error) {
     switchingSource = false;
     renderSources();

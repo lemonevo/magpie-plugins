@@ -58,6 +58,7 @@ var mainstreamAgentIDs = map[string]bool{
 }
 
 type input struct {
+	PermanentUsers                                           []string `json:"permanentUsers,omitempty"`
 	ChatOnly                                                 *bool    `json:"chatOnly,omitempty"`
 	Members                                                  []member `json:"members,omitempty"`
 	Agent, Query, Key, Op, Title, Format, Terminal, Language string
@@ -537,7 +538,7 @@ func (m *manager) list(in input, r *http.Request) any {
 	if selected, ok := v.items[in.Key]; ok {
 		selectedRevision = sessionRevision(*selected)
 	}
-	return memberPage{Rows: rows, Agents: v.agents, Projects: projects, Total: len(matches), All: len(v.items), PageSize: pageSize, SelectedRevision: selectedRevision, ReadOnly: v.readOnly, RemoteTrash: v.allowTrash}
+	return memberPage{PermanentOnly: in.allowTrash && missingTrash(), Rows: rows, Agents: v.agents, Projects: projects, Total: len(matches), All: len(v.items), PageSize: pageSize, SelectedRevision: selectedRevision, ReadOnly: v.readOnly, RemoteTrash: v.allowTrash}
 }
 
 func (m *manager) find(v managerView, key string) (sessions.Managed, error) {
@@ -755,7 +756,16 @@ func (m *manager) export(v managerView, s sessions.Managed, format string) (stri
 	return f.Name(), err
 }
 
-func (m *manager) moveToTrash(keys []string) error {
+// Never downgrade an execution failure into irreversible deletion.
+func missingTrash() bool {
+	if runtime.GOOS != "linux" {
+		return false
+	}
+	_, err := exec.LookPath("trash")
+	return errors.Is(err, exec.ErrNotFound)
+}
+
+func (m *manager) moveToTrash(keys []string, permanent bool) error {
 	if len(keys) == 0 {
 		return errors.New("no sessions selected")
 	}
@@ -793,24 +803,33 @@ func (m *manager) moveToTrash(keys []string) error {
 	if err := preflightZCodeTrash(zcode); err != nil {
 		return err
 	}
+	command := "/usr/bin/trash"
+	if permanent {
+		if !missingTrash() || len(zcode) > 0 || len(paths) == 0 {
+			return errors.New("删除方式已变化，请刷新后重试")
+		}
+		command = "/bin/rm"
+	} else if runtime.GOOS == "linux" {
+		var err error
+		command, err = exec.LookPath("trash")
+		if err != nil {
+			return errors.New("未找到可用的 trash 命令，请刷新会话或更新远程读取器")
+		}
+	}
 	for i, path := range paths {
 		old := seen[path]
 		current, err := os.Lstat(path)
 		if err != nil || !os.SameFile(old, current) || old.Size() != current.Size() || !old.ModTime().Equal(current.ModTime()) {
 			m.refresh()
-			return fmt.Errorf("session file changed after checking it; moved %d of %d files", i, len(paths))
+			return fmt.Errorf("会话文件已变化，已处理 %d/%d 项", i, len(paths))
 		}
-		trash := "/usr/bin/trash"
-		if runtime.GOOS == "linux" {
-			var err error
-			trash, err = exec.LookPath("trash")
-			if err != nil {
-				return errors.New("Linux 服务器需要安装 trash-cli（trash 命令），未移动会话")
-			}
+		args := []string{path}
+		if permanent {
+			args = []string{"--", path}
 		}
-		if err := exec.Command(trash, path).Run(); err != nil {
+		if err := exec.Command(command, args...).Run(); err != nil {
 			m.refresh()
-			return fmt.Errorf("trash failed after moving %d of %d files: %w", i, len(paths), err)
+			return fmt.Errorf("%s 执行失败，已处理 %d/%d 项: %w", filepath.Base(command), i, len(paths), err)
 		}
 	}
 	if err := m.trashZCodeSessions(zcode); err != nil {
@@ -823,13 +842,16 @@ func (m *manager) moveToTrash(keys []string) error {
 
 func (m *manager) action(in input) (map[string]string, error) {
 	result := map[string]string{}
-	if in.allowTrash && in.Op == "trash" {
+	if in.Op == "deletePermanent" && !in.allowTrash {
+		return nil, errors.New("permanent deletion requires an authorized SSH reader")
+	}
+	if in.allowTrash && (in.Op == "trash" || in.Op == "deletePermanent") {
 		for _, key := range in.Keys {
 			if strings.HasPrefix(key, "zcode:") {
 				return nil, errors.New("remote database deletion is disabled")
 			}
 		}
-		return result, m.moveToTrash(in.Keys)
+		return result, m.moveToTrash(in.Keys, in.Op == "deletePermanent")
 	}
 	if m.readOnly || in.readOnly {
 		m.ensureFresh(false)
@@ -857,7 +879,7 @@ func (m *manager) action(in input) (map[string]string, error) {
 		return result, nil
 	}
 	if in.Op == "trash" {
-		return result, m.moveToTrash(in.Keys)
+		return result, m.moveToTrash(in.Keys, false)
 	}
 	if in.Op == "rename" {
 		return result, m.renameSession(in.Key, in.Title)

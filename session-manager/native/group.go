@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -89,6 +90,8 @@ type selectionResult struct {
 }
 
 type memberPage struct {
+	PermanentOnly    bool                   `json:"permanentOnly,omitempty"`
+	PermanentUsers   []string               `json:"permanentUsers,omitempty"`
 	Rows             []row                  `json:"rows"`
 	Selection        []selectionItem        `json:"selection,omitempty"`
 	Agents           []agentRow             `json:"agents"`
@@ -161,7 +164,7 @@ func (s *sourceRegistry) groupList(r *http.Request, in input) (any, error) {
 	total, all := 0, 0
 	revision := ""
 	writable := false
-	var failures []string
+	var failures, permanentUsers []string
 	selection := []selectionItem{}
 	for i, p := range pages {
 		m := in.Members[i]
@@ -186,6 +189,9 @@ func (s *sourceRegistry) groupList(r *http.Request, in input) (any, error) {
 		}
 		total += p.Total
 		all += p.All
+		if p.PermanentOnly {
+			permanentUsers = append(permanentUsers, m.Account)
+		}
 		writable = writable || !p.ReadOnly || p.RemoteTrash
 		for _, item := range p.Rows {
 			item.Key = prefix + item.Key
@@ -238,7 +244,7 @@ func (s *sourceRegistry) groupList(r *http.Request, in input) (any, error) {
 		return a.Key < b.Key
 	})
 	start := max(0, min(in.Page, len(rows)/pageSize)) * pageSize
-	return memberPage{Rows: rows[start:min(start+pageSize, len(rows))], Projects: projects, Agents: agents, Total: total, All: all, PageSize: pageSize, SelectedRevision: revision, Warning: warning, ReadOnly: !writable, RemoteTrash: in.Source != "" && writable}, nil
+	return memberPage{PermanentUsers: permanentUsers, Rows: rows[start:min(start+pageSize, len(rows))], Projects: projects, Agents: agents, Total: total, All: all, PageSize: pageSize, SelectedRevision: revision, Warning: warning, ReadOnly: !writable, RemoteTrash: in.Source != "" && writable}, nil
 }
 
 func (s *sourceRegistry) groupRoute(r *http.Request, in input) (any, error) {
@@ -262,7 +268,7 @@ func (s *sourceRegistry) groupRoute(r *http.Request, in input) (any, error) {
 		d.Session.Key = in.Key
 		return d, nil
 	case "/api/action":
-		if in.Op != "trash" {
+		if in.Op != "trash" && in.Op != "deletePermanent" {
 			q, err := in.resolve(in.Key)
 			if err != nil {
 				return nil, err
@@ -291,6 +297,9 @@ func (s *sourceRegistry) groupRoute(r *http.Request, in input) (any, error) {
 			}
 			q := in.forMember(m)
 			q.Keys = keys
+			if in.Op == "deletePermanent" && !slices.Contains(in.PermanentUsers, m.Account) {
+				q.Op = "trash"
+			}
 			if _, err := s.route(r, q); err != nil {
 				return nil, fmt.Errorf("已处理 %d 项，用户 %s 操作失败：%w", moved, m.Account, err)
 			}

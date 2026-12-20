@@ -30,8 +30,10 @@ import (
 
 const remoteHelper = "/usr/local/bin/magpie-session-manager"
 const legacyPrivate = "/.local/share/magpie-session-manager/bin/reader"
-const privateReaderSuffix = legacyPrivate + "-v025"
-const systemReader = remoteHelper + "-v025"
+const previousPrivate = legacyPrivate + "-v025"
+const privateReaderSuffix = legacyPrivate + "-v031"
+const previousSystem = remoteHelper + "-v025"
+const systemReader = remoteHelper + "-v031"
 
 var accountName = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.@-]*\$?$`)
 var sshHost = regexp.MustCompile(`^[A-Za-z0-9:][A-Za-z0-9.:%_-]*$`)
@@ -357,7 +359,7 @@ func (s remoteServer) command(args ...string) string {
 // if necessary. Never replace an existing executable. Custom paths are managed
 // by the administrator of that server.
 func (s *remoteServer) ensureReader(ctx context.Context) error {
-	if strings.HasSuffix(s.Binary, legacyPrivate) {
+	if s.oldReader() {
 		s.Binary = remoteHelper
 	}
 	if s.Binary != remoteHelper {
@@ -477,8 +479,11 @@ func sshError(operation string, err error) error {
 	return fmt.Errorf("%s: %w", operation, err)
 }
 
+func (s remoteServer) oldReader() bool {
+	return strings.HasSuffix(s.Binary, legacyPrivate) || strings.HasSuffix(s.Binary, previousPrivate) || s.User == "root" && (s.Binary == previousSystem || s.Binary == remoteHelper)
+}
 func (s remoteServer) privateReader() bool {
-	return strings.HasSuffix(s.Binary, privateReaderSuffix) || strings.HasSuffix(s.Binary, legacyPrivate)
+	return strings.HasSuffix(s.Binary, previousPrivate) || strings.HasSuffix(s.Binary, privateReaderSuffix) || strings.HasSuffix(s.Binary, legacyPrivate)
 }
 
 func (s remoteServer) accounts(ctx context.Context) ([]account, error) {
@@ -969,7 +974,7 @@ func (s *sourceRegistry) route(r *http.Request, in input) (any, error) {
 	if in.Account != "" && !accountName.MatchString(in.Account) {
 		return nil, errors.New("invalid account name")
 	}
-	if path == "/api/action" && in.Op == "trash" && (in.viewer || in.readOnly || in.Source == "") {
+	if path == "/api/action" && (in.Op == "trash" || in.Op == "deletePermanent") && (in.viewer || in.readOnly || in.Source == "") {
 		return nil, errors.New("this source is read-only")
 	}
 	var command func() *exec.Cmd

@@ -4,9 +4,9 @@ ARG MAGPIE_IMAGE
 FROM ${MAGPIE_IMAGE}
 
 USER root
-RUN apt-get update && apt-get install -y --no-install-recommends openssh-client sudo
+RUN apt-get update && apt-get install -y --no-install-recommends openssh-client
 
-COPY package.json host.hooks.mjs MAGPIE-LICENSE.txt /opt/magpie-session-manager/
+COPY package.json main.mjs host.hooks.mjs MAGPIE-LICENSE.txt /opt/magpie-session-manager/
 COPY page/ /opt/magpie-session-manager/page/
 COPY bin/ /opt/magpie-session-manager/bin/
 

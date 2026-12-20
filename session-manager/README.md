@@ -1,6 +1,6 @@
 # Session Manager for Magpie
 
-会话管理插件，包名 `magpie-session-manager`，当前源码版本 `0.3.0`。
+会话管理插件，包名 `magpie-session-manager`，当前源码版本 `0.3.1`。
 
 ## 适用平台
 
@@ -72,12 +72,12 @@
 
 1. 选择“密钥 / Agent”或“手动输入密码”。密钥模式留空时优先传入已存在的 `~/.ssh/id_ed25519`，仍支持 SSH Agent 与 OpenSSH 配置。可指定绝对路径或以 `~/` 开头的路径。后者使用服务器账号密码直连 SSH 主机，需要服务器允许该账号使用密码认证。请填写实际主机名或 IP 地址，密码模式不解析 SSH 配置别名和跳板机。首次连接时，可填写通过独立渠道核实的 `SHA256:` 主机指纹，插件会校验并保存匹配的主机公钥。未填时使用 SSH 的 `known_hosts`。
 2. 输入服务器地址、SSH 用户名和端口（默认 22）。可以直接使用 root，或使用具有免密 sudo 授权的管理员账户。
-3. 留空读取器路径时，插件优先使用 `/usr/local/bin/magpie-session-manager-v025`，普通账号也可使用原有系统读取器。若缺少读取器，普通用户会通过 SSH 将对应平台的读取器安装到 `~/.local/share/magpie-session-manager/bin/reader-v025`，无需 sudo，仅显示登录账号。root 登录时会安装到系统目录。跨用户读取请使用管理员安装的系统读取器和相应的 root 或免密 sudo 授权。自定义绝对路径需要预先安装读取器。
+3. 留空读取器路径时，插件优先使用 `/usr/local/bin/magpie-session-manager-v031`，普通账号也可使用原有系统读取器。若缺少读取器，普通用户会通过 SSH 将对应平台的读取器安装到 `~/.local/share/magpie-session-manager/bin/reader-v031`，无需 sudo，仅显示登录账号。root 登录时会安装到系统目录。跨用户读取请使用管理员安装的系统读取器和相应的 root 或免密 sudo 授权。自定义绝对路径需要预先安装读取器。
 4. 连接成功后，从用户列表选择目标服务器的任意可访问用户，包括 root。读取器以该用户身份运行，其 Agent 数据留在目标服务器，列表及会话内容经 SSH 返回当前 Session Manager 页面。
 
 SSH 登录密码与插件访问密码分别使用。默认只保留 SSH 连接，断线或重启后可从来源菜单重新连接。选择“手动输入密码”并勾选“记住密码”后，插件使用访问密码保护随机密钥，并用 AES-256-GCM 加密 SSH 密码。解锁会话管理后，访问该服务器时会自动重连。请使用强访问密码，避免本地配置泄露后 SSH 密码被猜出。通过界面修改访问密码会同步更新密钥保护。直接更换环境变量密码时，请先忘记已保存的密码并在更换后重新保存。编辑服务器时可点击“忘记已保存的密码”，当前连接不受影响。切回密钥登录并连接成功或移除服务器也会清除该保存项。在“服务器管理”中点击服务器右侧的编辑按钮可切换登录方式或重新认证。密码登录不会自动提供 sudo 密码，跨用户读取仍需 root 或相应免密授权。系统用户枚举、会话搜索、详情和导出都在对应服务器完成。可复制 ID、恢复命令和导出 Markdown / JSON。
 
-在本机管理页中，可单条或批量将远程独立会话文件移到对应账号的废纸篓。确认框会显示目标用户和服务器。Linux 目标需安装 trash-cli 并提供 `trash`，macOS 使用系统 trash。缺少命令或权限时不会永久删除。数据库会话、分支及共享文件等不支持此操作。原自动安装的用户读取器和 root 默认读取器会在本机切换到该服务器时尝试安装新版，旧文件保留。使用管理员维护的旧版或自定义路径时，请更新服务器读取器并在设置里编辑连接、重新连接。
+在本机管理页中，可单条或批量将远程独立会话文件移到对应账号的废纸篓。确认框会显示目标用户和服务器。Linux SSH 账号优先使用 `trash`（trash-cli），macOS 使用系统 trash。只有 Linux SSH 账号找不到 `trash` 时，才会出现红色永久删除确认框，列出账号和数量。明确点击「永久删除」后使用 `/bin/rm` 删除独立会话文件，无法通过废纸篓恢复。成功时绿色表示移入废纸篓，红色表示永久删除。已有 trash 执行失败时只报错。数据库会话、分支及共享文件等不支持此操作。原自动安装的用户读取器和 root 默认读取器会在本机切换到该服务器时尝试安装新版，旧文件保留。使用管理员维护的旧版或自定义路径时，请更新服务器读取器并在设置里编辑连接、重新连接。
 
 ### 独立浏览器与远程访问
 
@@ -117,14 +117,27 @@ docker compose exec magpie magpie plugin add /opt/magpie-session-manager
 
 打开 Magpie Web 的“会话管理”页面即可设置密码和远程端口。仅通过 Magpie Web 访问时无需映射插件端口。独立浏览时在插件内开启 `0.0.0.0:48238`，上例将端口映射到宿主机的 `127.0.0.1:48238`。局域网直连请将绑定地址改为宿主机的局域网 IP，并配置防火墙及 HTTPS。容器端口映射和文件挂载需在 Compose 中完成。
 
-需要在 Docker 中连接其它 SSH 服务器时，官方 Magpie 镜像还需要 OpenSSH 客户端。本目录提供基于现有 Magpie 镜像的 `Dockerfile`，内置该插件、SSH 客户端及 sudo，保持原镜像的运行用户和入口。
+### 持久化 SSH 客户端
+
+GitHub 插件安装包包含读取器，不会给容器安装系统软件。使用密钥、Agent 或主机指纹校验时需要 OpenSSH 客户端。不要只在运行中的容器安装，重建会丢失。以下方案与上面的目录挂载二选一。
+
+在本目录先执行文末的四平台构建，再用 Dockerfile 基于 Debian 版 Magpie 构建镜像。镜像内置插件和 OpenSSH 客户端，保持原镜像的运行用户和入口。
 
 ```sh
 docker build --build-arg MAGPIE_IMAGE='<现有 Magpie 镜像的 tag@sha256:digest>' \
   -t magpie-with-session-manager:local .
 ```
 
-将 Compose 中的 Magpie 镜像改为构建出的本地镜像，保留原有数据卷，再执行插件安装命令。若需从容器连接 SSH，请挂载或配置容器运行账户可读取的 SSH 密钥和 `known_hosts`。宿主机有多个用户时，也可以在页面内通过 SSH 添加宿主机来读取其用户会话。
+在 Compose 的 magpie 服务中设置 `image: magpie-with-session-manager:local` 和 `pull_policy: never`，保留原有 /config 数据卷。不要再挂载同名目录覆盖镜像中的插件。
+
+```sh
+docker compose up -d --no-deps --force-recreate magpie
+docker compose exec magpie ssh -V
+docker compose exec magpie magpie plugin add /opt/magpie-session-manager
+docker compose exec magpie magpie plugin list
+```
+
+安装命令只需执行一次，已有 GitHub 版时请避免重复启用。升级基础镜像或插件后重新构建。若需从容器连接 SSH，请挂载或配置容器运行账户可读取的 SSH 密钥和 `known_hosts`。宿主机有多个用户时，也可以在页面内通过 SSH 添加宿主机来读取其用户会话。
 
 ## 服务配置
 
@@ -145,7 +158,7 @@ docker build --build-arg MAGPIE_IMAGE='<现有 Magpie 镜像的 tag@sha256:diges
 - 由所选服务器直接读取历史，不调用 AI API。远程服务器的记录仅经 SSH 传给当前服务，浏览器通过插件 Web 服务读取。
 - macOS 插件设置、显示标题和本地 Agent 归属映射默认保存在 `~/Library/Application Support/Magpie Session Manager/`。Linux 使用 `$XDG_STATE_HOME/magpie-session-manager`，未设置时为 `~/.local/state/magpie-session-manager/`。SSH 服务器列表同样保存在此目录的 `servers.json`。
 - 默认 macOS 本机保留恢复、重命名、打开目录和废纸篓功能。Linux 本机会话、独立端口远程访问和本机其他系统用户的会话采用只读操作，导出下载至访问者浏览器。
-- 独立会话文件通过 `/usr/bin/trash` 移入废纸篓。
+- 本机 macOS 独立会话文件通过 `/usr/bin/trash` 移入废纸篓。
 - 删除 ZCode 会话前请完全退出 ZCode。插件先将整库备份目录 `ZCode Session Backup …` 移入废纸篓，成功后再从数据库删除所选会话及其子会话。备份包含其他会话，无法从废纸篓直接恢复单条记录。
 - 压缩包不包含任何用户会话、偏好设置或本机路径。
 

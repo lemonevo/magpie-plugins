@@ -9,7 +9,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"errors"
-	"strings"
+
 	"sync"
 	"sync/atomic"
 )
@@ -211,7 +211,7 @@ func (s *sourceRegistry) remember(server *remoteServer, password string) error {
 // so polling never repeatedly submits a stale password.
 func (s *sourceRegistry) getServer(ctx context.Context, id string, upgrade bool) (remoteServer, error) {
 	server, err := s.connectedServer(ctx, id)
-	if err != nil || !upgrade || !(strings.HasSuffix(server.Binary, legacyPrivate) || server.Binary == remoteHelper && server.User == "root") {
+	if err != nil || !upgrade || !server.oldReader() {
 		return server, err
 	}
 	old := server

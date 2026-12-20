@@ -17,7 +17,7 @@ for target in darwin-arm64 darwin-amd64 linux-arm64 linux-amd64; do
 done
 mkdir "$dest"
 mkdir "$dest/bin" "$dest/page" "$dest/page/icons"
-for name in package.json host.hooks.mjs MAGPIE-LICENSE.txt; do
+for name in package.json main.mjs host.hooks.mjs MAGPIE-LICENSE.txt; do
   cp "$src/$name" "$dest/"
 done
 cp "$src/page/"*.html "$src/page/"*.css "$src/page/"*.js "$dest/page/"
