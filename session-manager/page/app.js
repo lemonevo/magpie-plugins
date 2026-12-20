@@ -54,9 +54,22 @@ const words = {
   terminalHint: ["Used when resuming a session", "恢复会话时使用的终端"],
   refresh: ["Refresh", "刷新"],
   auto: ["Auto refresh", "自动刷新"],
-  bulk: ["Move selected to Trash", "将所选会话移到废纸篓"],
+  bulk: ["Trash", "移到废纸篓"],
+  exportShort: ["Export", "导出"],
+  exportBatch: ["Export selected sessions", "批量导出会话"],
+  exportHint: ["{count} of {total} selected sessions have transcripts. Each will be saved as a separate file in a ZIP archive.", "已选 {total} 个会话，其中 {count} 个有对话记录。每个会话保存为独立文件，合并为一个 ZIP 压缩包。"],
+  exporting: ["Creating ZIP archive…", "正在打包会话…"],
+  exportPartial: ["Exported {count}, failed {failed}. See export-errors.txt", "已导出 {count} 个，失败 {failed} 个，详见包内 export-errors.txt"],
+  mixedTrash: ["Deselect protected sessions to move the rest to Trash", "请先取消选择受保护的会话，再移到废纸篓"],
   selectedCount: ["{count} selected", "已选 {count} 项"],
-  batchManage: ["Batch manage sessions", "批量管理会话"],
+  dragHint: ["Drag across sessions to select · Shift-click for a range", "拖移多选 · 按住 Shift 点击可连续选择"],
+  sweepHint: ["Drag from a checked session to deselect · Esc to finish", "从已选会话开始拖移可取消选择 · Esc 退出多选"],
+  allUsers: ["All users", "全部用户"],
+  toggleUsers: ["Expand or collapse users", "展开或折叠用户"],
+  unavailableUsers: ["Unavailable accounts", "以下账号暂时不可用"],
+  donePicking: ["Done", "完成"],
+  advancedSSH: ["Advanced options", "高级选项"],
+  batchManage: ["Drag to select · Shift for a range", "拖移多选 · Shift 连选 · ⌘ 点选"],
   finishBatch: ["Finish batch selection", "结束批量管理"],
   previous: ["Previous page", "上一页"],
   next: ["Next page", "下一页"],
@@ -68,14 +81,93 @@ const words = {
   placeholder: ["Search titles, paths, IDs and conversations", "搜索标题、目录、会话 ID 和完整对话"],
   loading: ["Loading…", "正在读取…"],
   empty: ["No matching sessions", "没有匹配的会话"],
-  withSessions: ["With local sessions", "本机有会话"],
+  withSessions: ["With sessions", "有会话"],
   mainstream: ["Mainstream agents", "主流 Agent"],
   showEmptyAgents: ["Show agents without sessions ({count})", "显示其他无会话 Agent ({count})"],
   hideEmptyAgents: ["Hide agents without sessions", "收起无会话 Agent"],
   emptyHint: ["Try another agent or change the search phrase.", "尝试切换 Agent 或修改搜索内容。"],
   conversations: ["Conversations", "会话列表"],
   sessionCount: ["{count} sessions", "{count} 个会话"],
-  localOnly: ["All data stays on this Mac", "所有数据仅在本机处理"],
+  localOnly: ["Session access uses the selected server and account", "会话来自所选服务器及用户"],
+  server: ["Server", "服务器"],
+  account: ["User", "用户"],
+  source: ["Session source", "会话来源"],
+  localShort: ["Local", "本机"],
+  serverManagement: ["Servers", "服务器管理"],
+  serverSetupHint: ["Set an access password in Access & permissions to add SSH servers.", "在「访问与权限」中设置访问密码后，即可添加 SSH 服务器。"],
+  accessSettings: ["Access & permissions", "访问与权限"],
+  passwordSet: ["Password configured", "已设置访问密码"],
+  passwordUnset: ["No access password", "尚未设置访问密码"],
+  changePassword: ["Change access password", "修改访问密码"],
+  repeatPassword: ["Confirm new password", "确认新访问密码"],
+  passwordMismatch: ["The passwords do not match.", "两次输入的访问密码不一致。"],
+  passwordChangeHint: ["Saving will sign out all sessions. Unlock with your new password.", "保存后所有登录都会失效，请使用新密码重新解锁。"],
+  newPassword: ["New access password", "新访问密码"],
+  passwordPlaceholder: ["Enter an access password", "请输入访问密码，1 个字符也可以"],
+  trustDevice: ["Skip password on this device", "本机免密进入"],
+  trustHint: ["Only enable on a private device. Anyone using this profile can manage sessions. The remote port still requires a password.", "仅在私人设备上开启。使用此配置的人可直接管理会话，远程访问端口仍需密码。"],
+  alias: ["Server alias (optional)", "服务器别名（可选）"],
+  clearPassword: ["Remove access password", "移除访问密码"],
+  passwordRequired: ["Set an access password before enabling multi-user or remote access.", "开启多用户或远程访问前，请先设置访问密码。"],
+  multiUserAccess: ["Read other local users", "读取本机其他用户"],
+  rootGranted: ["Administrator access available", "管理员权限已授权"],
+  rootNeeded: ["Administrator authorization required", "需要管理员授权"],
+  authorizeRoot: ["Authorize", "申请管理员权限"],
+  revokeRoot: ["Revoke authorization", "撤销授权"],
+  revokeHint: ["Turn off local user access and save before revoking.", "请先关闭本机多用户读取并保存，再撤销授权。"],
+  removePasswordHint: ["Disable sharing, revoke the plugin’s sudo rule and remove SSH servers first.", "移除密码前，请先关闭多用户和远程访问、撤销插件授权并移除 SSH 服务器。"],
+  authorizeHint: ["Save the password first. macOS installs a dedicated reader and a sudo rule that remains after switching this feature off.", "先保存访问密码，再申请系统授权。macOS 将安装专用读取器和免密 sudo 规则，关闭开关后系统授权仍保留。"],
+  linuxRootHint: ["Run the service as root or grant the displayed reader passwordless sudo access to --check-root and --as USER.", "请以 root 运行服务，或在系统中授权下方读取器免密 sudo 执行 --check-root 和 --as USER。"],
+  checkRoot: ["Check authorization", "检查权限"],
+  remoteNetwork: ["Network", "网络设置"],
+  remoteAccess: ["Remote browser access", "远程浏览器访问"],
+  remoteHost: ["Listen IP", "监听地址"],
+  remotePort: ["Port", "监听端口"],
+  remoteActive: ["Listening", "已开启"],
+  remoteInactive: ["Off", "未开启"],
+  remoteBindHint: ["0.0.0.0 listens on all interfaces. Connect using the server IP and port. Without HTTPS passwords and sessions travel in plaintext.", "0.0.0.0 监听所有网卡。请用服务器 IP 和端口访问。未配置 HTTPS 时，密码和会话会以明文传输。"],
+  tlsSettings: ["HTTPS certificate (optional)", "HTTPS 证书（可选）"],
+  tlsCert: ["Certificate path", "证书路径"],
+  tlsKey: ["Private key path", "私钥路径"],
+  environmentManaged: ["Managed by the server environment", "由服务端环境变量配置"],
+  accessLocalOnly: ["Change access settings from the local Magpie page.", "请在本机 Magpie 页面修改访问配置。"],
+  saveSettings: ["Save settings", "保存设置"],
+  settingsSaved: ["Settings saved", "设置已保存"],
+  readOnly: ["Read-only", "只读"],
+  localServer: ["Local server", "本机服务器"],
+  currentAccount: ["Current user", "当前用户"],
+  addServer: ["Add server", "添加服务器"],
+  removeServer: ["Remove server", "移除服务器"],
+  removeServerConfirm: ["Remove {server} from Session Manager?", "从会话管理中移除 {server}？"],
+  sshHost: ["SSH address", "SSH 地址"],
+  sshUser: ["SSH username", "SSH 用户名"],
+  sshPort: ["SSH port", "SSH 端口"],
+  sshBinary: ["Remote reader path", "远程读取器路径"],
+  sshAuth: ["Sign-in method", "登录方式"],
+  sshPassword: ["SSH login password", "SSH 登录密码"],
+  sshKeyMode: ["Key / Agent", "密钥 / Agent"],
+  sshPasswordMode: ["Password", "手动输入密码"],
+  sshRemember: ["Remember password", "记住密码"],
+  sshForget: ["Forget saved password", "忘记已保存的密码"],
+  sshForgotten: ["Saved password forgotten. The current connection is still active.", "已忘记保存的密码，当前连接不受影响。"],
+  sshSavedPassword: ["Leave blank to reuse the saved password", "留空使用已保存的密码"],
+  sshPasswordHint: ["Re-enter the server password after disconnecting or restarting.", "断线或重启后需重新输入服务器密码。"],
+  sshRememberHint: ["Encrypted using the plugin access password. Use a strong access password.", "用插件访问密码加密保存，重连时自动使用。建议设置较强的访问密码。"],
+  readerOld: ["Read-only reader. Update the remote reader and reconnect in server settings.", "当前读取器只支持查看。请更新远程读取器，然后在服务器管理中重新连接。"],
+  sshPrivate: ["User reader installed. Only the SSH login account is available.", "使用用户目录中的读取器，仅可管理当前 SSH 账号。"],
+  sshReconnect: ["Reconnect", "重新连接"],
+  sshOffline: ["Reconnect from the local Magpie page.", "请在本机 Magpie 中重新连接。"],
+  sshEdit: ["Edit SSH connection", "编辑 SSH 连接"],
+  sshHostCheck: ["Verify the server’s fingerprint independently before entering it below.", "请通过可信渠道核实服务器的 SHA256 主机指纹后再填写。"],
+  sshIdentity: ["SSH private key path (optional)", "SSH 私钥路径（可选）"],
+  sshFingerprint: ["Verified host fingerprint (optional)", "已核实的主机指纹（可选）"],
+  sshConnect: ["Connect", "连接"],
+  sshDenied: ["SSH authentication failed. Check the username, password or key and whether the server accepts this login method. The plugin password only unlocks Session Manager.", "SSH 认证失败。请检查用户名、密码或密钥，并确认服务器允许该账号使用所选方式登录。插件访问密码仅用于解锁会话管理。"],
+  accessPassword: ["Access password", "访问密码"],
+  unlock: ["Unlock Session Manager", "解锁会话管理"],
+  signIn: ["Unlock", "解锁"],
+  invalidPassword: ["Invalid password", "密码错误"],
+  sshHelp: ["Verify the host fingerprint for new servers. Without a system reader, a regular account installs its own reader in its home directory.", "首次连接请核实主机指纹。没有系统读取器时，普通账号会自动安装到自己的家目录，无需 sudo。"],
   selectTitle: ["Choose a session", "选择一个会话"],
   select: ["Select a session to read its full conversation.", "选择左侧会话以查看完整聊天记录。"],
   unknown: ["Unknown project", "未知项目"],
@@ -150,6 +242,9 @@ const words = {
   clickToExpand: ["Click to expand", "点击展开"],
   clickToCollapse: ["Click to collapse", "点击收起"],
   systemPrompt: ["System prompt", "系统提示词"],
+  chatOnly: ["Chat only", "仅看对话"],
+  chatOnlyHint: ["Show only user and assistant text. Exports keep the full transcript.", "只显示用户和助手的正文，导出仍保留完整记录"],
+  noChat: ["No dialogue in this session. Turn off Chat only to view all events.", "没有可显示的对话，关闭「仅看对话」可查看完整记录。"],
   claude_snapshot: ["Claude Code snapshot", "Claude Code 指令快照"],
   claude_system: ["Claude Code system message", "Claude Code 系统消息"],
   codex_base: ["Codex base instructions", "Codex 基础指令"],
@@ -165,8 +260,24 @@ const words = {
 
 let language = navigator.language.startsWith("zh") ? "zh" : "en";
 const t = name => words[name]?.[language === "zh" ? 1 : 0] ?? name;
-const token = document.querySelector('meta[name="session-token"]').content;
+function localDevice() {
+  if (document.querySelector('meta[name="local-page"]').content !== "true") return "";
+  const key = "magpie.session-manager.device";
+  try {
+    if (window.parent !== window && window.origin === "null" && /^#device=[a-f0-9]{64}$/.test(location.hash)) return location.hash.slice(8);
+    let value = localStorage.getItem(key);
+    if (!value) {
+      value = Array.from(crypto.getRandomValues(new Uint8Array(32)), b => b.toString(16).padStart(2,"0")).join("");
+      localStorage.setItem(key, value);
+    }
+    return value;
+  } catch { return ""; }
+}
+const device = localDevice();
+let trustedHere = false;
+let token = document.querySelector('meta[name="session-token"]').content;
 const picked = new Set();
+const capabilities = new Map();
 const expandedProjects = new Set();
 const agentGlyphs = {
   codex: ">_",
@@ -201,6 +312,14 @@ const DETAIL_CACHE_LIMIT = 8;
 const CACHE_BYTES = 8 * 1024 * 1024;
 let detailAbort;
 let state = { rows: [], agents: [], projects: {}, total: 0, all: 0, pageSize: 60 };
+let selectedSource = "";
+let selectedGroup = null;
+let selectedAccount = "";
+let sourceInfo = { current: { name: "" }, servers: [], canAddServer: false, multiUser: false };
+const sourceAccountCache = new Map();
+const sourceAccountRequests = new Map();
+const sourceAccountErrors = new Map();
+let switchingSource = false;
 let selectedAgent = "";
 let selected = "";
 let detail = null;
@@ -215,6 +334,7 @@ let statusMessage = "";
 let statusTone = "neutral";
 let statusHideTimer = 0;
 let listAbort;
+let displayedQuery = "";
 let loadMoreMessages = null;
 let agentOptionsSignature = "";
 let detailSearchQuery = "";
@@ -304,6 +424,13 @@ function appendSearchText(target, value) {
   if (cursor < text.length) target.append(document.createTextNode(text.slice(cursor)));
 }
 
+let chatOnly = false;
+const chatPreference = "magpie.session-manager.chatOnly";
+function visibleMessage(message) {
+  return !chatOnly || ((message.role === "user" || message.role === "assistant")
+    && (!message.kind || message.kind === "text") && !isSubagentInjected(message));
+}
+
 function collectSearchMatches(messages, query) {
   const matches = [];
   const offsets = [];
@@ -311,6 +438,7 @@ function collectSearchMatches(messages, query) {
   if (!needle) return { matches, offsets };
   for (let messageIndex = 0; messageIndex < messages.length; messageIndex++) {
     offsets[messageIndex] = matches.length;
+    if (!visibleMessage(messages[messageIndex])) continue;
     const text = String(messages[messageIndex].text ?? "").toLowerCase();
     let cursor = 0;
     let index = text.indexOf(needle);
@@ -467,10 +595,11 @@ function emptyState(iconName, title, hint, cls = "") {
 }
 
 async function request(path, body, signal) {
+  const members = selectedGroup && ["list", "detail", "action", "batch-export"].includes(path) ? selectedGroup.members : undefined;
   const response = await fetch("api/" + path, {
     method: "POST",
     headers: { "Content-Type": "application/json", "X-Session-Token": token },
-    body: JSON.stringify(body),
+    body: JSON.stringify({ source: selectedSource, account: selectedAccount, members, ...body }),
     signal
   });
   // A restarted local helper issues a fresh page token. Reload only an
@@ -479,7 +608,9 @@ async function request(path, body, signal) {
     location.reload();
     throw new DOMException("Reloading Session Manager", "AbortError");
   }
-  const value = await response.json();
+  if (response.ok && response.headers.get("Content-Type")?.includes("application/zip")) return response.blob();
+  const value = response.headers.get("Content-Type")?.includes("application/json")
+    ? await response.json() : { error: await response.text() };
   if (!response.ok) throw new Error(value.error ?? response.statusText);
   return value;
 }
@@ -488,6 +619,7 @@ function labels({ rerender = true } = {}) {
   document.documentElement.lang = language === "zh" ? "zh-CN" : "en";
   document.title = t("title");
   for (const item of document.querySelectorAll("[data-label]")) item.textContent = t(item.dataset.label);
+  renderSources();
   $("query").placeholder = t("placeholder");
   $("query").setAttribute("aria-label", t("placeholder"));
   $("terminal").setAttribute("aria-label", t("terminal"));
@@ -553,14 +685,117 @@ function activity(value) {
   return formatter.format(Math.round(minutes / 1440), "day");
 }
 
+function rememberCapabilities(rows) {
+  for (const {key, trash, transcript} of rows) {
+    capabilities.set(key, {trash, transcript});
+  }
+}
+
+async function selectAllMatches() {
+  if (busy || switchingSource || sweep || !state.total) return;
+  const query = searchQuery();
+  const agent = selectedAgent;
+  const context = listing;
+  busy = true;
+  renderSources();
+  updateBulk();
+  setStatus(t("loading"), "busy");
+  try {
+    let matches = state.rows;
+    if (state.rows.length < state.total || listAbort || query !== displayedQuery) {
+      const args = { agent, query, grouped, page: 0, op: "selection" };
+      const first = await request("list", args);
+      if (first.selection) matches = first.selection;
+      else {
+        // Readers installed before 0.2.7 only return paginated results.
+        matches = [...first.rows];
+        for (let i = 1; i * first.pageSize < first.total; i++) {
+          if (context !== listing) return;
+          matches.push(...(await request("list", {...args, page:i})).rows);
+        }
+      }
+    }
+    if (context !== listing || query !== searchQuery() || agent !== selectedAgent) return;
+    rememberCapabilities(matches);
+    picked.clear();
+    for (const row of matches) if (row.transcript || row.trash) picked.add(row.key);
+    setBatchMode(true);
+    setStatus("");
+  } catch (error) { setStatus(error.message, "error"); }
+  finally {
+    busy = false;
+    renderSources();
+    updateBulk();
+  }
+}
+
+function exportSelection() {
+  if (busy || !picked.size) return;
+  const keys = [...picked].filter(key => capabilities.get(key)?.transcript !== false);
+  if (!keys.length) return;
+  const dialog = node("dialog", null, "modal export-dialog");
+  const panel = node("div", null, "modal-form");
+  const message = node("p", format("exportHint", {count:keys.length, total:picked.size}), "modal-note");
+  const actions = node("div", null, "modal-actions");
+  const cancel = button(t("cancel"), () => closePanel(dialog), true, "", "btn-ghost");
+  const md = button("Markdown", () => save("md"), true, "download", "btn-secondary");
+  const json = button("JSON", () => save("json"), true, "code", "btn-primary");
+  actions.append(cancel, md, json);
+  panel.append(node("h2", t("exportBatch"), "modal-title"), message, actions);
+  dialog.append(panel);
+  document.body.append(dialog);
+  dialog.oncancel = event => { event.preventDefault(); if (!busy) closePanel(dialog); };
+  dialog.onclose = () => dialog.remove();
+  dialog.showModal();
+  async function save(formatName) {
+    if (busy) return;
+    busy = true;
+    cancel.disabled = md.disabled = json.disabled = true;
+    message.textContent = t("exporting");
+    message.classList.add("exporting");
+    updateBulk();
+    try {
+      const result = await request("batch-export", {keys, format: formatName});
+      if (result instanceof Blob) {
+        const link = node("a");
+        link.href = URL.createObjectURL(result);
+        link.download = "Magpie-sessions.zip";
+        link.click();
+        setTimeout(() => URL.revokeObjectURL(link.href), 30000);
+      }
+      const text = result.failed ? format("exportPartial",result) : t("done");
+      setStatus(result.path ? text + " · " + result.path : text, result.failed ? "warn" : "success");
+      closePanel(dialog);
+    } catch (error) {
+      message.textContent = error.message;
+      message.classList.remove("exporting");
+      cancel.disabled = md.disabled = json.disabled = false;
+    } finally {
+      busy = false;
+      updateBulk();
+    }
+  }
+}
+$("batchExport").onclick = exportSelection;
+
 function updateBulk() {
   const bulk = $("bulk");
   const count = picked.size;
-  bulk.disabled = !count || busy;
-  bulk.classList.toggle("ready", count > 0 && !busy);
-  bulk.textContent = `${t("bulk")}${count ? ` (${count})` : ""}`;
+  const selection = [...picked];
+  const protectedItems = selection.some(key => capabilities.get(key)?.trash === false);
+  bulk.hidden = !!state.readOnly && !state.remoteTrash;
+  bulk.disabled = !count || busy || protectedItems;
+  bulk.title = t(protectedItems ? "mixedTrash" : "trash");
+  bulk.classList.toggle("ready", !bulk.disabled);
+  $("batchExport").disabled = busy || !selection.some(key => capabilities.get(key)?.transcript !== false);
+  bulk.textContent = t("bulk");
   $("selectedCount").textContent = format("selectedCount", { count });
-  $("batchBar").hidden = count === 0;
+  $("batchBar").hidden = count === 0 && !batchMode;
+  const prompt = $("detail").firstElementChild;
+  if (prompt?.classList.contains("selection-prompt")) {
+    prompt.querySelector("h2").textContent = isBatchSelectionActive() ? format("selectedCount", { count }) : t("selectTitle");
+    prompt.querySelector("p").textContent = isBatchSelectionActive() ? t("sweepHint") : t($("batchButton").hidden ? "select" : "dragHint");
+  }
   $("sidebar").classList.toggle("has-selection", count > 0);
   $("sidebar").classList.toggle("batch-mode", batchMode);
 }
@@ -596,13 +831,8 @@ function paintProjectSelect(control, keys) {
 const isBatchSelectionActive = () => batchMode || picked.size > 0;
 
 function syncPickedState() {
-  const showCheckboxes = isBatchSelectionActive();
-  const hasRenderedCheckboxes = Boolean($("rows").querySelector(".row-check-wrap, .row-check-slot"));
   updateBulk();
-  if (showCheckboxes !== hasRenderedCheckboxes) {
-    renderRows();
-    return;
-  }
+
   for (const row of $("rows").querySelectorAll(".row[data-key]")) {
     const on = picked.has(row.dataset.key);
     row.classList.toggle("picked", on);
@@ -616,13 +846,150 @@ function syncPickedState() {
 
 function setBatchMode(next) {
   batchMode = next;
-  if (!batchMode) picked.clear();
+  if (!batchMode) { picked.clear(); selectionAnchor = ""; }
   $("batchButton").setAttribute("aria-pressed", String(batchMode));
   $("batchButton").title = batchMode ? t("finishBatch") : t("batchManage");
   $("batchButton").setAttribute("aria-label", $("batchButton").title);
-  updateBulk();
-  renderRows();
+  syncPickedState();
 }
+
+// macOS three-finger drag is delivered as a primary mouse drag.
+// Wait for vertical intent so normal clicks and two-finger scrolling stay native.
+const sessionList = $("rows");
+let sweep = null;
+let selectionAnchor = "";
+let suppressRowClick = false;
+
+function selectableRows() {
+  return [...sessionList.querySelectorAll('.row[data-selectable="true"]')]
+    .filter(row => row.getClientRects().length);
+}
+
+function selectRange(rows, from, to, remove = false) {
+  for (let i = Math.min(from, to); i <= Math.max(from, to); i++) {
+    const key = rows[i].dataset.key;
+    if (remove) picked.delete(key);
+    else picked.add(key);
+  }
+}
+
+function selectEntry(event, session) {
+  if (!isBatchSelectionActive() && !event.metaKey && !event.ctrlKey && !event.shiftKey) {
+    void openSession(session.key);
+    return;
+  }
+  if (!(session.trash || session.transcript) || busy || $("batchButton").hidden) return;
+  const rows = selectableRows();
+  const end = rows.findIndex(row => row.dataset.key === session.key);
+  if (end < 0) return;
+  const start = rows.findIndex(row => row.dataset.key === (selectionAnchor || selected));
+  if (event.shiftKey && start >= 0) selectRange(rows, start, end);
+  else {
+    selectionAnchor = session.key;
+    selectRange(rows, end, end, picked.has(session.key));
+  }
+  if (!batchMode) setBatchMode(true);
+  else syncPickedState();
+}
+
+function paintSweep(time, scroll = true) {
+  const drag = sweep;
+  if (!drag?.active) return;
+  drag.frame = 0;
+  const { top, bottom } = sessionList.getBoundingClientRect();
+  const edge = Math.min(46, (bottom - top) / 4);
+  const distance = drag.y < top + edge ? drag.y - top - edge : Math.max(0, drag.y - bottom + edge);
+  const before = sessionList.scrollTop;
+  if (scroll && distance && edge > 0) {
+    const speed = Math.sign(distance) * Math.min(1, Math.abs(distance) / edge) ** 2;
+    const delta = speed * Math.max(1, Math.min(32, time - drag.time)) * 0.95;
+    sessionList.scrollTop += Math.sign(delta) * Math.max(1, Math.abs(delta));
+    if (before !== sessionList.scrollTop) drag.frame = requestAnimationFrame(paintSweep);
+  }
+  drag.time = time;
+  const y = Math.max(top, Math.min(bottom - 1, drag.y)) - top + sessionList.scrollTop;
+  const end = drag.boundaries.findIndex(boundary => y < boundary);
+  const index = end < 0 ? drag.rows.length - 1 : end;
+  if (index === drag.end) return;
+  drag.end = index;
+  picked.clear();
+  for (const key of drag.base) picked.add(key);
+  selectRange(drag.rows, drag.start, index, drag.remove);
+  syncPickedState();
+}
+
+function finishSweep(cancel = false) {
+  const drag = sweep;
+  if (!drag) return;
+  sweep = null;
+  if (!drag.active) return;
+  cancelAnimationFrame(drag.frame);
+  sessionList.classList.remove("sweeping");
+  if (sessionList.hasPointerCapture(drag.id)) sessionList.releasePointerCapture(drag.id);
+  if (cancel) {
+    picked.clear();
+    for (const key of drag.base) picked.add(key);
+    if (!drag.wasBatch && !drag.base.size) setBatchMode(false);
+    else syncPickedState();
+  } else selectionAnchor = drag.rows[drag.start].dataset.key;
+  suppressRowClick = true;
+}
+
+sessionList.addEventListener("pointerdown", event => {
+  suppressRowClick = false;
+  if (event.button !== 0 || event.pointerType === "touch" || !event.isPrimary || busy || switchingSource ||
+      $("batchButton").hidden || event.target.closest(".row-actions")) return;
+  const row = event.target.closest('.row[data-selectable="true"]');
+  if (!row) return;
+  sweep = { id: event.pointerId, row, y: event.clientY };
+});
+window.addEventListener("pointermove", event => {
+  const drag = sweep;
+  if (!drag || event.pointerId !== drag.id) return;
+  if (!(event.buttons & 1)) { finishSweep(); return; }
+  if (!drag.active) {
+    if (Math.abs(event.clientY - drag.y) < 5) return;
+    if (!drag.row.isConnected || busy || switchingSource) { finishSweep(); return; }
+    sessionList.setPointerCapture(drag.id);
+    drag.active = true;
+    drag.wasBatch = batchMode;
+    drag.base = new Set(picked);
+    drag.remove = picked.has(drag.row.dataset.key);
+    sessionList.classList.add("sweeping");
+    if (!batchMode) setBatchMode(true);
+    drag.rows = selectableRows();
+    drag.start = drag.rows.indexOf(drag.row);
+    if (drag.start < 0) { finishSweep(true); return; }
+    const offset = sessionList.scrollTop - sessionList.getBoundingClientRect().top;
+    const rects = drag.rows.map(row => row.getBoundingClientRect());
+    drag.boundaries = rects.slice(1).map((rect, i) => (rects[i].bottom + rect.top) / 2 + offset);
+    drag.time = performance.now() - 16;
+  }
+  drag.y = event.clientY;
+  if (!drag.frame) drag.frame = requestAnimationFrame(paintSweep);
+});
+window.addEventListener("pointerup", event => {
+  if (event.pointerId !== sweep?.id) return;
+  if (sweep.active) {
+    cancelAnimationFrame(sweep.frame);
+    sweep.y = event.clientY;
+    paintSweep(performance.now(), false);
+  }
+  finishSweep();
+});
+window.addEventListener("pointercancel", event => { if (event.pointerId === sweep?.id) finishSweep(true); });
+window.addEventListener("blur", () => finishSweep(true));
+sessionList.addEventListener("lostpointercapture", event => {
+  if (event.target === sessionList && event.pointerId === sweep?.id) finishSweep(true);
+});
+sessionList.addEventListener("click", event => {
+  if (suppressRowClick && event.detail) {
+    suppressRowClick = false;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+  }
+}, true);
+$("finishSelection").onclick = () => setBatchMode(false);
 
 function agentAvailabilityKey(item) {
   return !item.reader ? "unsupported" : item.allowed === false ? "readingOff" : item.installed ? "detected" : "undetected";
@@ -728,6 +1095,7 @@ function openAgentMenu() {
   const menu = $("agentMenu");
   const trigger = $("agentButton");
   if (!menu || !trigger || !menu.hidden) return;
+  closeSourceMenu();
   menu.hidden = false;
   trigger.setAttribute("aria-expanded", "true");
   const target = menu.querySelector(".agent-option.selected") || menu.querySelector(".agent-option");
@@ -763,34 +1131,47 @@ function renderAgentOptions() {
   updateAgentTrigger();
 }
 
+function ownerBadge(owner) {
+  const badge = node("span", owner, "session-owner");
+  badge.title = owner;
+  return badge;
+}
+
 function sessionRow(session) {
   const row = node("div", null, "row" + (selected === session.key ? " selected" : "") + (picked.has(session.key) ? " picked" : ""));
   row.dataset.key = session.key;
 
-  if (isBatchSelectionActive()) {
-    if (session.trash) {
-      const wrap = node("label", null, "row-check-wrap");
-      const check = node("input", null, "row-check");
-      check.type = "checkbox";
-      check.checked = picked.has(session.key);
-      check.setAttribute("aria-label", `${t("bookmark")}: ${session.title || session.id}`);
-      check.onchange = () => {
-        if (check.checked) picked.add(session.key);
-        else picked.delete(session.key);
-        syncPickedState();
-      };
-      wrap.append(check);
-      row.append(wrap);
-    } else {
-      const slot = node("span", null, "row-check-slot");
-      slot.title = t("unavailable");
-      row.append(slot);
-    }
+  row.dataset.selectable = String(!!(session.trash || session.transcript));
+  if (session.trash || session.transcript) {
+    const wrap = node("label", null, "row-check-wrap");
+    const check = node("input", null, "row-check");
+    check.type = "checkbox";
+    check.checked = picked.has(session.key);
+    check.setAttribute("aria-label", `${t("bookmark")}: ${session.title || session.id}`);
+    check.onclick = event => {
+      if (!event.shiftKey) return;
+      const rows = selectableRows();
+      const from = rows.findIndex(row => row.dataset.key === selectionAnchor);
+      const to = rows.indexOf(row);
+      if (from >= 0 && to >= 0) selectRange(rows, from, to, !check.checked);
+    };
+    check.onchange = () => {
+      selectionAnchor = session.key;
+      if (check.checked) picked.add(session.key);
+      else picked.delete(session.key);
+      syncPickedState();
+    };
+    wrap.append(check);
+    row.append(wrap);
+  } else {
+    const slot = node("span", null, "row-check-slot");
+    slot.title = t("unavailable");
+    row.append(slot);
   }
 
   const entry = node("button", null, "entry");
   entry.type = "button";
-  entry.onclick = () => void openSession(session.key);
+  entry.onclick = event => selectEntry(event, session);
   entry.append(node("h3", session.title || session.id, "row-title"));
   const summaryText = cleanSummary(session.last);
   if (summaryText) {
@@ -800,6 +1181,7 @@ function sessionRow(session) {
   }
   const meta = node("div", null, "row-meta");
   meta.append(agentBadge(session.agent, agentName(session.agent)));
+  if (session.owner) meta.append(ownerBadge(session.owner));
   const time = node("span", activity(session.updated), "row-time");
   time.title = stamp(session.updated);
   meta.append(time);
@@ -818,6 +1200,7 @@ function sessionRow(session) {
 }
 
 function renderRows({ resetScroll = false } = {}) {
+  finishSweep(true);
   const rows = $("rows");
   const previousScroll = rows.scrollTop;
   const fragment = document.createDocumentFragment();
@@ -930,6 +1313,7 @@ function updatePager() {
 }
 
 function render({ resetScroll = false } = {}) {
+  updateSourceMode();
   const activeAgents = state.agents.filter(agent => agent.count > 0).length;
   $("summary").textContent = format("summary", { sessions: state.all, agents: activeAgents });
   $("sortTime").classList.toggle("active", !grouped);
@@ -942,34 +1326,56 @@ function render({ resetScroll = false } = {}) {
   updatePager();
 }
 
+// List responses are plain JSON. Stop at the first change without building
+// two large strings (project selections can span thousands of sessions).
+function sameListValue(a, b) {
+  if (a === b) return true;
+  if (!a || !b || typeof a !== "object" || typeof b !== "object") return false;
+  if (Array.isArray(a)) {
+    if (!Array.isArray(b) || a.length !== b.length) return false;
+    for (let i = 0; i < a.length; i++) if (!sameListValue(a[i], b[i])) return false;
+    return true;
+  }
+  if (Array.isArray(b)) return false;
+  const keys = Object.keys(a);
+  if (keys.length !== Object.keys(b).length) return false;
+  for (const key of keys) if (!Object.hasOwn(b, key) || !sameListValue(a[key], b[key])) return false;
+  return true;
+}
+
 async function load(refresh = false, options = {}) {
+  if (switchingSource) return null;
   const ticket = ++listing;
   const openKey = selected;
   listAbort?.abort();
   listAbort = new AbortController();
   if (!options.silent) setStatus(t("loading"), "busy");
   try {
+    const requestedQuery = searchQuery();
     const { selectedRevision: revision, ...next } = await request("list", {
       key: openKey,
       agent: selectedAgent,
-      query: $("query").value.trim(),
+      query: requestedQuery,
       page,
       grouped,
       refresh
     }, listAbort.signal);
-    if (ticket !== listing) return null;
+    if (ticket !== listing || (sweep && options.silent)) return null;
+    displayedQuery = requestedQuery;
     const sameSelection = openKey && selected === openKey;
     const needsDetail = refresh && sameSelection && !detailLoading &&
       (!options.silent || detail?.session.revision !== revision);
-    if (options.silent && JSON.stringify(next) === JSON.stringify(state)) {
+    if (options.silent && sameListValue(next, state)) {
       if (needsDetail) await refreshDetail(revision, ticket);
       return state;
     }
+    for (const key of capabilities.keys()) if (!picked.has(key)) capabilities.delete(key);
+    rememberCapabilities(next.rows);
     state = next;
     const lastPage = Math.max(0, Math.ceil(state.total / state.pageSize) - 1);
     if (page > lastPage) {
       page = lastPage;
-      return load(refresh, options);
+      return load(false, options);
     }
     render({ resetScroll: !options.keepScroll });
     setStatus(next.warning || "", next.warning ? "warn" : "neutral");
@@ -1025,7 +1431,7 @@ async function refreshDetail(revision, ticket) {
   const atEnd = !query && !previous.more && panel.scrollHeight - panel.scrollTop - panel.clientHeight < 32;
   const expanded = [...panel.querySelectorAll(".accordion-panel[open], .collapse-toggle[aria-expanded=true]")]
     .map(el => Number(el.closest(".message").dataset.messageIndex));
-  const visible = panel.querySelectorAll(".message").length;
+  const visible = Number(panel.querySelector(".message:last-child")?.dataset.messageIndex ?? -1) + 1;
   const match = currentSearchMatch;
   detail = value;
   drawDetail({ jumpToSearch: false, minimumShown: atEnd ? value.messages.length : visible, match });
@@ -1669,7 +2075,8 @@ function drawDetail({ resetScroll = false, jumpToSearch = true, minimumShown = 0
     failed.append(button(t("retry"), () => selected && void openSession(selected), true, "refresh", "btn-secondary"));
     panel.append(failed);
   } else if (!detail) {
-    panel.append(emptyState("messages", t("selectTitle"), t("select"), "detail-empty"));
+    panel.append(emptyState("messages", t("selectTitle"), t("select"), "detail-empty selection-prompt"));
+    updateBulk();
   } else {
     const session = detail.session;
     const content = node("div", null, "detail-content");
@@ -1681,6 +2088,7 @@ function drawDetail({ resetScroll = false, jumpToSearch = true, minimumShown = 0
 
     const kicker = node("div", null, "detail-kicker");
     kicker.append(agentBadge(session.agent, agentName(session.agent)));
+    if (session.owner) kicker.append(ownerBadge(session.owner));
     if (session.model) {
       const model = node("span", session.model, "model-pill");
       model.title = session.model;
@@ -1715,8 +2123,32 @@ function drawDetail({ resetScroll = false, jumpToSearch = true, minimumShown = 0
     if (session.transcript) { exportMd.title = t("exportMarkdown"); exportMd.setAttribute("aria-label", t("exportMarkdown")); }
     const exportJson = button("JSON", () => void action("export", session.key, { format: "json" }), !!session.transcript, "code", "btn-ghost btn-compact-label", "exportUnavailable");
     if (session.transcript) { exportJson.title = t("exportJson"); exportJson.setAttribute("aria-label", t("exportJson")); }
+    const mode = node("label", null, "switch chat-only");
+    mode.title = t("chatOnlyHint");
+    const toggle = node("input");
+    toggle.type = "checkbox";
+    toggle.checked = chatOnly;
+    toggle.setAttribute("role", "switch");
+    toggle.onchange = () => {
+      const wasScrolled = panel.scrollTop > 0;
+      const top = sticky.getBoundingClientRect().bottom;
+      const anchor = [...content.querySelectorAll(".message")].find(el =>
+        el.getBoundingClientRect().bottom > top && (!toggle.checked ||
+          el.matches(".role-user:not(.message-compact), .role-assistant:not(.message-compact)")));
+      const index = Number(anchor?.dataset.messageIndex || 0);
+      const offset = anchor ? Math.min(0, anchor.getBoundingClientRect().top - top) : 0;
+      chatOnly = toggle.checked;
+      if (sourceInfo.viewer) {
+        try { localStorage.setItem(chatPreference, String(chatOnly)); } catch {}
+      } else savePreference({ chatOnly });
+      drawDetail({ jumpToSearch: false, minimumShown: index + 1, resetScroll: true });
+      const target = panel.querySelector(`.message[data-message-index="${index}"]`);
+      if (target && wasScrolled) panel.scrollTop += target.getBoundingClientRect().top - panel.querySelector(".detail-sticky").getBoundingClientRect().bottom - offset;
+      panel.querySelector(".chat-only input")?.focus({ preventScroll: true });
+    };
+    mode.append(toggle, node("span", null, "switch-track"), node("span", t("chatOnly")));
     actions.append(
-      button(t("resume"), () => void action("resume", session.key), !!session.resume, "play", "btn-primary", "resumeUnavailable"),
+      button(t("resume"), () => void action("resume", session.key), !!session.canResume, "play", "btn-primary", "resumeUnavailable"),
       button(t("copyCommand"), () => void action("copyResume", session.key), !!session.resume, "copy", "btn-secondary", "resumeUnavailable"),
       divider,
       button(t("copyId"), () => void action("copyID", session.key), !!session.id, "copy", "btn-ghost icon-only", "unavailable"),
@@ -1726,7 +2158,7 @@ function drawDetail({ resetScroll = false, jumpToSearch = true, minimumShown = 0
       }, !!session.rename, "edit", "btn-ghost icon-only", "renameUnavailable"),
       button(t("reveal"), () => void action("reveal", session.key), !!session.reveal, "folder", "btn-ghost icon-only", "revealUnavailable"),
       exportMd,
-      exportJson,
+      exportJson, mode,
       button(t("trash"), () => void trash([session.key]), !!session.trash, "trash", "btn-danger icon-only", "trashUnavailable")
     );
     titleNode.title = titleNode.textContent;
@@ -1781,10 +2213,19 @@ function drawDetail({ resetScroll = false, jumpToSearch = true, minimumShown = 0
       function appendMessages() {
         const end = Math.min(shown + MESSAGE_BATCH, current.messages.length);
         const batch = document.createDocumentFragment();
-        for (; shown < end; shown++) batch.append(messageCard(current.messages[shown], shown));
+        for (; shown < end; shown++) {
+          if (visibleMessage(current.messages[shown])) batch.append(messageCard(current.messages[shown], shown));
+        }
         messages.append(batch);
         more.hidden = shown >= current.messages.length && !current.more;
-        if (more.hidden) loadMoreMessages = null;
+        if (more.hidden) {
+          loadMoreMessages = null;
+          if (!messages.childElementCount) messages.append(node("p", t("noChat"), "chat-empty"));
+        } else if (chatOnly) {
+          requestAnimationFrame(() => {
+            if (more.isConnected && panel.scrollHeight <= panel.clientHeight + 40) void fetchMore();
+          });
+        }
       }
       const firstMessage = Math.max(minimumShown - 1, detailSearchMatches[currentSearchMatch] ?? -1);
       appendMessages();
@@ -1861,9 +2302,20 @@ function ask(title, initial, note = "") {
 async function action(op, key, args = {}) {
   if (busy) return false;
   busy = true;
+  renderSources();
   updateBulk();
   try {
     const result = await request("action", { op, key, terminal: $("terminal").value, ...args });
+    if (result.text != null && !await copyText(result.text)) throw new Error(t("copyFailed"));
+    if (result.filename) {
+      const blob = new Blob([result.content], { type: "application/octet-stream" });
+      const url = URL.createObjectURL(blob);
+      const link = node("a");
+      link.href = url;
+      link.download = result.filename;
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }
     setStatus(result.path ? `${t("done")} · ${result.path}` : t("done"), "success");
     if (op === "rename") {
       detailCache.delete(key);
@@ -1875,6 +2327,7 @@ async function action(op, key, args = {}) {
     return false;
   } finally {
     busy = false;
+    renderSources();
     updateBulk();
   }
 }
@@ -1883,7 +2336,7 @@ async function trash(keys, options = {}) {
   const unique = [...new Set(keys.filter(Boolean))];
   if (!unique.length || busy) return;
   const project = options.project;
-  const zcodeCount = unique.filter(key => key.startsWith("zcode:")).length;
+  const zcodeCount = unique.filter(key => (selectedGroup ? key.split("/").slice(2).join("/") : key).startsWith("zcode:")).length;
   let note = "";
   if (zcodeCount) {
     note = t("zcodeBackup");
@@ -1897,7 +2350,17 @@ async function trash(keys, options = {}) {
       confirmation += format("clearProjectKeep", { count: options.protectedCount });
     }
   }
-  if (!await ask(confirmation, null, note)) return;
+  if (selectedGroup) {
+    if (sourceInfo.viewer || state.readOnly || (selectedSource && !state.remoteTrash)) return;
+    const owners = [...new Set(unique.map(key => key.split("/")[1]))];
+    note = [selectedGroup.name, selectedSource && selectedGroup.key, owners.join("、"), note].filter(Boolean).join(" · ");
+  } else if (selectedSource) {
+    const server = sourceInfo.servers.find(item => item.id === selectedSource);
+    if (!server || !state.remoteTrash || sourceInfo.viewer) return;
+    note = [server.alias, selectedAccount + "@" + serverAddress(server), note].filter(Boolean).join(" · ");
+  }
+  const prior = [selectedSource, selectedAccount];
+  if (!await ask(confirmation, null, note) || prior[0] !== selectedSource || prior[1] !== selectedAccount) return;
   const previousTone = statusTone;
   const succeeded = await action("trash", "", { keys: unique });
   if (succeeded) {
@@ -1924,6 +2387,7 @@ async function trash(keys, options = {}) {
 }
 
 function savePreference(update) {
+  if (sourceInfo.viewer) return;
   void request("preferences", update).catch(error => setStatus(error.message, "error"));
 }
 
@@ -1936,6 +2400,7 @@ function closeSettings(focusTrigger = false) {
 }
 
 $("settingsButton").onclick = () => {
+  closeSourceMenu();
   const popover = $("settingsPopover");
   popover.hidden = !popover.hidden;
   $("settingsButton").setAttribute("aria-expanded", String(!popover.hidden));
@@ -1964,9 +2429,21 @@ $("filters").onsubmit = event => {
   void load(false, { jumpFirst: true });
 };
 document.addEventListener("keydown", event => {
+  if ((event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === "a" &&
+      !event.target.closest("input, textarea, select, [contenteditable=true], #detail, #settingsPopover, #sourceMenu, #agentMenu") &&
+      !document.querySelector("dialog[open]") && !window.getSelection()?.toString() && state.total) {
+    event.preventDefault();
+    if (!event.repeat) void selectAllMatches();
+    return;
+  }
   if (event.key === "Escape" && !$("settingsPopover").hidden) {
     event.preventDefault();
     closeSettings(true);
+    return;
+  }
+  if (event.key === "Escape" && isBatchSelectionActive() && $("sourceMenu").hidden && $("agentMenu").hidden && !document.querySelector("dialog[open]")) {
+    if (sweep?.active) finishSweep(true);
+    else setBatchMode(false);
     return;
   }
   if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "g" && searchQuery() && detailSearchMatches.length) {
@@ -2013,10 +2490,12 @@ document.addEventListener("pointerdown", event => {
   if (picker && !$("agentMenu").hidden && !picker.contains(event.target)) closeAgentMenu(false);
   const settings = document.querySelector(".settings-wrap");
   if (settings && !$("settingsPopover").hidden && !settings.contains(event.target)) closeSettings(false);
+  if (!$("sourceMenu").hidden && !$("sourceMenu").contains(event.target) && !$("sourceButton").contains(event.target)) closeSourceMenu();
 });
 document.addEventListener("focusin", event => {
   const picker = $("agentPicker");
   if (picker && !$("agentMenu").hidden && !picker.contains(event.target)) closeAgentMenu(false);
+  if (!$("sourceMenu").hidden && !$("sourceMenu").contains(event.target) && !$("sourceButton").contains(event.target)) closeSourceMenu();
 });
 $("query").oninput = () => {
   clearTimeout($("query").timer);
@@ -2062,28 +2541,904 @@ $("detail").addEventListener("scroll", () => {
   });
 }, { passive: true });
 
+let lastHistoryCheck = 0;
 function checkHistory() {
-  if ($("auto").checked && !busy && !listAbort && !document.hidden) {
+  if (!sweep && $("auto").checked && !busy && !switchingSource && !listAbort && !document.hidden) {
+    const now = performance.now();
+    if (now - lastHistoryCheck < 1000) return;
+    lastHistoryCheck = now;
     void load(true, { keepScroll: true, silent: true });
   }
 }
 
+function serverAddress(server) {
+  const host = server.host.includes(":") ? `[${server.host}]` : server.host;
+  return server.port === 22 ? host : `${host}:${server.port}`;
+}
+
+function sourceLabel() {
+  if (selectedGroup) return selectedGroup.name + " · " + t("allUsers");
+  const server = sourceInfo.servers.find(item => item.id === selectedSource);
+  const name = server ? (server.alias || serverAddress(server)) : t("localShort");
+  const account = selectedAccount || (server ? server.user : sourceInfo.current.name);
+  return account ? `${name} · ${account}` : name;
+}
+
+function renderSources() {
+  const trigger = $("sourceButton");
+  $("sourceButtonLabel").textContent = sourceLabel();
+  trigger.disabled = busy || switchingSource;
+  if (trigger.disabled) closeSourceMenu();
+  $("sourceMenu").setAttribute("aria-label", t("source"));
+  $("serviceSettingsButton").closest(".server-settings").hidden = !!sourceInfo.viewer;
+  $("settingsAddServer").disabled = !sourceInfo.canAddServer || busy || switchingSource;
+  $("serviceSettingsButton").disabled = busy || switchingSource;
+  $("serverSetupHint").hidden = sourceInfo.canAddServer;
+
+  const rows = [];
+  for (const [key, group] of serverGroups()) {
+    if (key === "@local") continue;
+    const panel = node("details", null, "server-settings-group");
+    panel.open = !collapsedSettings.has(key);
+    panel.ontoggle = () => {
+      if (panel.isConnected) panel.open ? collapsedSettings.delete(key) : collapsedSettings.add(key);
+    };
+    const heading = node("summary", group.name + " · " + group.logins.length);
+    heading.title = key;
+    panel.append(heading);
+    for (const server of group.logins) {
+      const row = node("div", null, "server-settings-row");
+      const label = node("span", server.user, "server-settings-name");
+      label.title = server.user + "@" + serverAddress(server);
+      row.append(label,
+        button(t("sshEdit"), () => void addServer(server), !busy && !switchingSource, "edit", "btn-ghost icon-only"),
+        button(t("removeServer"), () => void removeServer(server.id),
+        !busy && !switchingSource, "trash", "btn-ghost icon-only"));
+      panel.append(row);
+    }
+    rows.push(panel);
+  }
+  $("serverSettingsRows").replaceChildren(...rows);
+  updateSourceMode();
+  if (!$("sourceMenu").hidden) renderSourceMenu();
+}
+
+const accountUpdated = new Map();
+const changedSources = new Set();
+let accountFrame = 0;
+function scheduleAccountPaint(source) {
+  if ($("sourceMenu").hidden) return;
+  changedSources.add(source);
+  if (!accountFrame) accountFrame = requestAnimationFrame(() => {
+    accountFrame = 0;
+    if (!$("sourceMenu").hidden) renderSourceMenu(changedSources);
+    changedSources.clear();
+  });
+}
+
+function invalidateAccounts(source) {
+  for (const map of [sourceAccountCache, sourceAccountErrors, accountUpdated, sourceAccountRequests]) {
+    if (source === undefined) map.clear();
+    else map.delete(source);
+  }
+}
+
+function loadSourceAccounts(source) {
+  const cached = sourceAccountCache.get(source);
+  if (cached && Date.now() - accountUpdated.get(source) < 60000) return Promise.resolve(cached);
+  const login = sourceInfo.servers.find(item => item.id === source);
+  if (login && sourceInfo.disconnected?.includes(source)) return Promise.resolve([]);
+  if (login?.binary?.endsWith("/bin/reader-v025")) return Promise.resolve([{name:login.user}]);
+  if (!source && !sourceInfo.multiUser) return Promise.resolve([sourceInfo.current]);
+  if (sourceAccountRequests.has(source)) return sourceAccountRequests.get(source);
+  sourceAccountErrors.delete(source);
+  const pending = request("accounts", { source }).then(accounts => {
+    if (sourceAccountRequests.get(source) !== pending) return accounts;
+    accountUpdated.set(source, Date.now());
+    if (sourceInfo.disconnected?.includes(source)) sourceInfo.disconnected = sourceInfo.disconnected.filter(id => id !== source);
+    sourceAccountCache.set(source, accounts);
+    return accounts;
+  }).catch(error => {
+    if (sourceAccountRequests.get(source) === pending) sourceAccountErrors.set(source, error.message);
+    throw error;
+  }).finally(() => {
+    if (sourceAccountRequests.get(source) !== pending) return;
+    sourceAccountRequests.delete(source);
+    scheduleAccountPaint(source);
+  });
+  sourceAccountRequests.set(source, pending);
+  return pending;
+}
+
+const collapsedServers = new Set();
+const collapsedSettings = new Set();
+function serverGroups() {
+  const groups = new Map([["@local", { name: t("localServer"), logins: [{id:"", user:sourceInfo.current.name}] }]]);
+  for (const server of sourceInfo.servers) {
+    const key = serverAddress(server).toLowerCase();
+    if (!groups.has(key)) groups.set(key, {name: server.alias || serverAddress(server), logins: []});
+    groups.get(key).logins.push(server);
+  }
+  return groups;
+}
+
+function renderSourceMenu(changed = null) {
+  const menu = $("sourceMenu");
+  const focused = menu.contains(document.activeElement) ? document.activeElement.dataset.option : undefined;
+  const existing = new Map([...menu.querySelectorAll(".source-menu-group")].map(el => [el.dataset.group, el]));
+  const content = [];
+  for (const [key, group] of serverGroups()) {
+    if (changed && !group.logins.some(login => changed.has(login.id))) continue;
+    const section = existing.get(key) || node("div", null, "source-menu-group");
+    section.dataset.group = key;
+    content.push(section);
+    section.setAttribute("role", "group");
+    section.setAttribute("aria-label", group.name);
+    const header = section.firstElementChild || node("div", null, "source-group-header");
+    const heading = header.firstElementChild || node("button", null, "source-menu-heading");
+    const toggle = header.lastElementChild || node("button", null, "source-group-toggle");
+    if (!header.firstElementChild) header.append(heading, toggle);
+    heading.type = "button";
+    heading.dataset.option = "group:" + key;
+    const active = selectedGroup?.key === key;
+    heading.setAttribute("role", "menuitemradio");
+    heading.setAttribute("aria-checked", String(active));
+    toggle.type = "button";
+    toggle.dataset.option = "toggle:" + key;
+    toggle.title = t("toggleUsers");
+    toggle.setAttribute("aria-label", group.name + " · " + t("toggleUsers"));
+    toggle.setAttribute("aria-expanded", String(!collapsedServers.has(key)));
+    const name = node("span", group.name);
+    heading.title = (key === "@local" ? group.name : key) + " · " + t("allUsers");
+    heading.setAttribute("aria-label", group.name + " · " + t("allUsers"));
+    const indicator = icon("chevron-right");
+    indicator.classList.add("group-indicator");
+    const waiting = group.logins.some(login => sourceAccountRequests.has(login.id) && !sourceAccountCache.has(login.id));
+    heading.setAttribute("aria-busy", String(waiting));
+    heading.replaceChildren(icon("server"), name);
+    if (active) heading.append(icon("check"));
+    if (!toggle.firstElementChild) toggle.append(indicator);
+    heading.onclick = () => {
+      closeSourceMenu(true);
+      void switchGroup(key, group);
+    };
+    const fold = section.lastElementChild || node("div", null, "account-fold");
+    const body = fold.firstElementChild || node("div", null, "account-items");
+    if (!fold.firstElementChild) fold.append(body);
+    if (!section.firstElementChild) section.append(header, fold);
+    fold.inert = collapsedServers.has(key);
+    toggle.onclick = () => {
+      if (collapsedServers.delete(key)) {
+        for (const login of group.logins) void loadSourceAccounts(login.id).catch(() => {});
+      } else collapsedServers.add(key);
+      renderSourceMenu(new Set(group.logins.map(login => login.id)));
+    };
+    if (collapsedServers.has(key)) continue;
+    const items = [];
+    const previous = new Map([...body.querySelectorAll('[role="menuitemradio"]')].map(el => [el.dataset.option, el]));
+    const users = new Map();
+    for (const login of group.logins) {
+      const id = login.id;
+      const error = sourceAccountErrors.get(id);
+      if (id && (sourceInfo.disconnected?.includes(id) || (login.auth === "password" && error))) {
+        if (sourceInfo.viewer) items.push(node("p", login.user + " · " + t("sshOffline"), "source-menu-status"));
+        else {
+          const reconnect = button(login.user + " · " + t("sshReconnect"), () => { closeSourceMenu(); void addServer(login); }, true, "refresh", "source-menu-option");
+          reconnect.dataset.option = id;
+          items.push(reconnect);
+        }
+        continue;
+      }
+      const names = new Set(login.user ? [login.user] : []);
+      for (const account of sourceAccountCache.get(id) || []) names.add(account.name);
+      if (id === selectedSource && selectedAccount) names.add(selectedAccount);
+      for (const user of names) {
+        if (!users.has(user) || (login.user === user && !error)) users.set(user, id);
+      }
+      if (error) {
+        const status = node("p", login.user + " · " + (error ? t("unavailable") : t("loading")), "source-menu-status");
+        if (error) status.title = error;
+        items.push(status);
+      }
+    }
+    for (const [user, id] of users) {
+      const selected = !selectedGroup && group.logins.some(login => login.id === selectedSource) && user === selectedAccount;
+      const identity = JSON.stringify([id, user]);
+      const option = previous.get(identity) || node("button", null, "source-menu-option");
+      option.type = "button";
+      option.dataset.option = identity;
+      option.setAttribute("role", "menuitemradio");
+      option.setAttribute("aria-checked", String(selected));
+      option.replaceChildren(node("span", user, "source-option-label"));
+      if (selected) option.append(icon("check"));
+      option.onclick = () => {
+        closeSourceMenu(true);
+        if (!selected || selectedSource !== id) void switchSource(id, user);
+      };
+      items.push(option);
+    }
+    items.forEach((item, i) => {
+      if (body.children[i] !== item) body.insertBefore(item, body.children[i] || null);
+    });
+    while (body.children.length > items.length) body.lastElementChild.remove();
+  }
+  if (changed) return;
+  const footer = node("div", null, "source-menu-footer");
+  const add = node("button", null, "source-menu-option source-add");
+  add.type = "button";
+  add.dataset.option = "add";
+  add.setAttribute("role", "menuitem");
+  add.append(icon("plus"), node("span", t("addServer")));
+  add.onclick = () => {
+    closeSourceMenu();
+    if (sourceInfo.canAddServer) void addServer();
+    else void openServiceSettings();
+  };
+  footer.append(add);
+  menu.replaceChildren(...content, ...(sourceInfo.viewer ? [] : [footer]));
+  if (focused) [...menu.querySelectorAll("button")].find(item => item.dataset.option === focused)?.focus({ preventScroll: true });
+}
+
+function positionSourceMenu() {
+  const menu = $("sourceMenu");
+  const anchor = $("sourceButton").getBoundingClientRect();
+  const width = menu.offsetWidth;
+  menu.style.left = `${Math.max(12, Math.min(anchor.right - width, window.innerWidth - width - 12))}px`;
+  menu.style.top = `${anchor.bottom + 7}px`;
+  menu.style.maxHeight = `${Math.max(80, Math.min(420, window.innerHeight - anchor.bottom - 19))}px`;
+}
+
+function openSourceMenu() {
+  const menu = $("sourceMenu");
+  if (!menu.hidden || busy || switchingSource) return;
+  closeSettings();
+  closeAgentMenu();
+  menu.hidden = false;
+  $("sourceButton").setAttribute("aria-expanded", "true");
+  for (const [key, group] of serverGroups()) {
+    if (!collapsedServers.has(key)) for (const login of group.logins) void loadSourceAccounts(login.id).catch(() => {});
+  }
+  renderSourceMenu();
+  positionSourceMenu();
+  (menu.querySelector('[aria-checked="true"]') || menu.querySelector("button"))?.focus({ preventScroll: true });
+}
+
+function closeSourceMenu(focusTrigger = false) {
+  if ($("sourceMenu").hidden) return;
+  $("sourceMenu").hidden = true;
+  $("sourceButton").setAttribute("aria-expanded", "false");
+  if (focusTrigger) $("sourceButton").focus({ preventScroll: true });
+}
+
+$("sourceButton").onclick = () => $("sourceMenu").hidden ? openSourceMenu() : closeSourceMenu(true);
+$("sourceButton").onkeydown = event => {
+  if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+    event.preventDefault();
+    openSourceMenu();
+  }
+};
+$("sourceMenu").onkeydown = event => {
+  const items = [...$("sourceMenu").querySelectorAll("button")].filter(el => !el.closest("[inert]"));
+  const current = items.indexOf(document.activeElement);
+  let next;
+  switch (event.key) {
+    case "ArrowDown": next = Math.min(items.length - 1, current + 1); break;
+    case "ArrowUp": next = Math.max(0, current - 1); break;
+    case "Home": next = 0; break;
+    case "End": next = items.length - 1; break;
+    case "Escape": event.preventDefault(); closeSourceMenu(true); return;
+    case "Tab": closeSourceMenu(true); return;
+    default: return;
+  }
+  event.preventDefault();
+  items[next]?.focus();
+};
+window.addEventListener("resize", () => { if (!$("sourceMenu").hidden) positionSourceMenu(); });
+
+function updateSourceMode() {
+  const restricted = !!state.readOnly || !!selectedSource || (!!selectedAccount && selectedAccount !== sourceInfo.current.name);
+  const readOnly = restricted && !state.remoteTrash;
+  $("sourceMode").hidden = !readOnly;
+  $("batchButton").hidden = false;
+  $("terminal").disabled = restricted;
+  const label = `${t("source")} · ${sourceLabel()}${readOnly ? ` · ${t("readOnly")}` : ""}`;
+  $("sourceButton").title = label;
+  $("sourceButton").setAttribute("aria-label", label);
+}
+
+function resetSourceView() {
+  listing++;
+  listAbort?.abort();
+  listAbort = null;
+  clearTimeout($("query").timer);
+  clearDetail();
+  detailCache.clear();
+  selectedAgent = "";
+  page = 0;
+  capabilities.clear();
+  selectionAnchor = "";
+  batchMode = false;
+  $("batchButton").setAttribute("aria-pressed", "false");
+  picked.clear();
+  state = { rows: [], agents: [], projects: {}, total: 0, all: 0, pageSize: 60 };
+  render({ resetScroll: true });
+}
+
+async function switchGroup(key, group) {
+  if (busy || switchingSource) return;
+  switchingSource = true;
+  renderSources();
+  setStatus(t("loading"), "busy");
+  const results = await Promise.allSettled(group.logins.map(login => loadSourceAccounts(login.id)));
+  const users = new Map();
+  const unavailable = [];
+  group.logins.forEach((login, index) => {
+    const result = results[index];
+    if (sourceInfo.disconnected?.includes(login.id)) { unavailable.push(login.user); return; }
+    if (result.status === "rejected") unavailable.push(login.user);
+    const accounts = result.status === "fulfilled" ? result.value : [];
+    for (const {name} of accounts) if (!users.has(name)) users.set(name, login.id);
+    if (login.user && (result.status === "fulfilled" || !users.has(login.user))) users.set(login.user, login.id);
+  });
+  switchingSource = false;
+  if (!users.size) { renderSources(); setStatus(t("sshOffline"), "error"); return; }
+  resetSourceView();
+  selectedSource = group.logins[0].id;
+  selectedAccount = "";
+  selectedGroup = {key, name:group.name, members:[...users].map(([account, source]) => ({account,source}))};
+  renderSources();
+  await load(true);
+  if (unavailable.length && statusTone !== "error") setStatus(t("unavailableUsers") + " · " + unavailable.join("、"), "warn");
+}
+
+async function switchSource(source, account) {
+  if (busy || switchingSource) return;
+  switchingSource = true;
+  resetSourceView();
+  selectedGroup = null;
+  selectedSource = source;
+  const defaultUser = source ? sourceInfo.servers.find(server => server.id === source)?.user : sourceInfo.current.name;
+  selectedAccount = account || defaultUser || "";
+  renderSources();
+  setStatus(t("loading"), "busy");
+  try {
+    const sourceAccounts = account && (account === defaultUser || sourceAccountCache.get(source)?.some(a => a.name === account))
+      ? [{name:account}] : await loadSourceAccounts(source);
+    if (account && !sourceAccounts.some(item => item.name === account)) throw new Error(t("unavailable"));
+    selectedAccount = account || (sourceAccounts.some(item => item.name === defaultUser) ? defaultUser : sourceAccounts[0]?.name || "");
+  } catch (error) {
+    // Leave the source selected; a failed connection never displays another user's sessions.
+    setStatus(error.message, "error");
+    switchingSource = false;
+    renderSources();
+    return;
+  }
+  switchingSource = false;
+  renderSources();
+  await load(true);
+  if (source && !sourceInfo.viewer && state.readOnly && !state.remoteTrash && statusTone !== "error") setStatus(t("readerOld"), "error");
+}
+
+function animatePanelSize(body, previous) {
+  if (!previous || !body.animate || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  body.getAnimations().forEach(animation => animation.cancel());
+  const next = body.offsetHeight;
+  if (next !== previous) body.animate([{height: previous + "px"}, {height: next + "px"}],
+    {duration: 210, easing: "cubic-bezier(.2,.76,.22,1)"});
+}
+
+function closePanel(dialog) {
+  if (dialog.classList.contains("closing")) return;
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches || !dialog.animate) return dialog.close();
+  dialog.classList.add("closing");
+  dialog.firstElementChild.inert = true;
+  const exit = dialog.animate([{opacity:1, transform:"none"}, {opacity:0, transform:"translateY(5px) scale(.985)"}],
+    {duration:135, easing:"ease-in", fill:"forwards"});
+  exit.finished.then(() => dialog.close(), () => dialog.close());
+}
+
+function serverDialog(existing) {
+  return new Promise(resolve => {
+    const dialog = node("dialog", null, "modal service-settings-dialog");
+    const form = node("form", null, "modal-form connection-form");
+    const body = node("div", null, "panel-scroll");
+    const title = node("h2", t(existing ? "sshEdit" : "addServer"), "modal-title");
+    title.prepend(icon("server"));
+    form.append(title, body);
+    const endpoint = node("div", null, "service-address-row");
+    const identity = node("div", null, "login-grid");
+    const advanced = node("details", null, "service-tls ssh-advanced");
+    advanced.append(node("summary", t("advancedSSH")));
+    body.append(endpoint, identity);
+    const fields = {};
+    for (const [name, label, placeholder, value] of [
+      ["alias", "alias", "", ""], ["host", "sshHost", "192.168.1.10", ""], ["user", "sshUser", "root", "root"],
+      ["port", "sshPort", "22", "22"], ["identityFile", "sshIdentity", "~/.ssh/id_ed25519", ""],
+      ["fingerprint", "sshFingerprint", "SHA256:…", ""], ["binary", "sshBinary", language === "zh" ? "自动选择（可选）" : "Automatic (optional)", ""]
+    ]) {
+      const row = node("label", t(label), "server-dialog-field");
+      const field = node("input", null, "modal-input");
+      field.value = existing?.[name] ?? value;
+      if (name === "alias") field.maxLength = 64;
+      field.placeholder = placeholder;
+      field.required = ["host", "user", "port"].includes(name);
+      field.readOnly = !!existing && field.required;
+      field.autocomplete = "off";
+      if (name === "port") { field.type = "number"; field.min = "1"; field.max = "65535"; }
+      fields[name] = field;
+      row.append(field);
+      if (name === "host" || name === "port") endpoint.append(row);
+      else if (name === "alias" || name === "user") identity.append(row);
+      else if (name === "identityFile") body.append(row);
+      else advanced.append(row);
+    }
+    body.append(advanced, node("p", t("sshHelp"), "modal-note"));
+    const methods = node("div", null, "ssh-methods");
+    methods.setAttribute("role", "group");
+    methods.setAttribute("aria-label", t("sshAuth"));
+    const keyMode = button(t("sshKeyMode"), () => setAuth("key"));
+    const passwordMode = button(t("sshPasswordMode"), () => setAuth("password"));
+    methods.append(keyMode, passwordMode);
+    const passwordRow = node("label", t("sshPassword"), "server-dialog-field");
+    const password = node("input", null, "modal-input");
+    password.type = "password";
+    password.autocomplete = "off";
+    passwordRow.append(password);
+    const rememberLine = node("div", null, "ssh-remember");
+    const rememberLabel = node("label");
+    const remember = node("input");
+    remember.type = "checkbox";
+    let hasSaved = !!existing?.remember;
+    remember.checked = hasSaved;
+    rememberLabel.append(remember, node("span", t("sshRemember")));
+    const forget = button(t("sshForget"), null, true, "", "btn-ghost");
+    rememberLine.append(rememberLabel, forget);
+    const hint = node("p", "", "modal-note");
+    const keyRow = fields.identityFile.closest("label");
+    keyRow.before(methods, passwordRow, rememberLine, hint);
+    let auth;
+    function setAuth(method) {
+      const height = auth !== method ? body.offsetHeight : 0;
+      auth = method;
+      const manual = auth === "password";
+      methods.style.setProperty("--tab", manual ? 1 : 0);
+      keyMode.setAttribute("aria-pressed", String(!manual));
+      passwordMode.setAttribute("aria-pressed", String(manual));
+      keyRow.hidden = manual;
+      passwordRow.hidden = rememberLine.hidden = hint.hidden = !manual;
+      forget.hidden = !hasSaved;
+      const reusable = hasSaved && fields.fingerprint.value.trim() === (existing?.fingerprint || "");
+      password.required = manual && !reusable;
+      password.placeholder = reusable ? t("sshSavedPassword") : "";
+      hint.textContent = t(remember.checked ? "sshRememberHint" : "sshPasswordHint");
+      if (!manual) password.value = "";
+      feedback.hidden = true;
+      animatePanelSize(body, height);
+    }
+    const actions = node("div", null, "modal-actions");
+    const cancel = button(t("cancel"), () => closePanel(dialog), true, "", "btn-ghost");
+    const connect = button(t("sshConnect"), null, true, "", "btn-primary");
+    const feedback = node("p", "", "service-settings-feedback");
+    feedback.setAttribute("role", "status");
+    feedback.hidden = true;
+    const controls = [connect, cancel, keyMode, passwordMode, password, remember, forget, ...Object.values(fields)];
+    remember.onchange = fields.fingerprint.oninput = () => setAuth(auth);
+    forget.onclick = async () => {
+      if (!hasSaved || connect.disabled) return;
+      for (const control of controls) control.disabled = true;
+      try {
+        await request("servers", { op: "forget", source: existing.id });
+        hasSaved = remember.checked = existing.remember = false;
+        setAuth(auth);
+        hint.textContent = t("sshForgotten");
+      } catch (error) {
+        feedback.textContent = error.message;
+        feedback.hidden = false;
+      } finally {
+        for (const control of controls) control.disabled = false;
+      }
+    };
+    setAuth(existing?.auth || "key");
+    let saved = null;
+    dialog.oncancel = event => { event.preventDefault(); if (!connect.disabled) closePanel(dialog); };
+    connect.onclick = async () => {
+      if (connect.disabled || !form.reportValidity()) return;
+      const server = Object.fromEntries(Object.entries(fields).map(([key, field]) => [key, field.value]));
+      server.port = Number(server.port);
+      server.auth = auth;
+      if (auth === "password") delete server.identityFile;
+      server.remember = auth === "password" && remember.checked;
+      for (const control of controls) control.disabled = true;
+      feedback.hidden = true;
+      connect.querySelector("span").textContent = t("loading");
+      try {
+        saved = await request("servers", { op: "add", server, sshPassword: auth === "password" ? password.value : undefined });
+        closePanel(dialog);
+      } catch (error) {
+        const denied = /Permission denied\s*\(|unable to authenticate/i.test(error.message);
+        const hintKey = denied ? "sshDenied" : /host verification failed|host key verification failed/i.test(error.message) ? "sshHostCheck" : "";
+        feedback.textContent = hintKey ? t(hintKey) + " " + error.message : error.message;
+        if (denied) password.value = "";
+        feedback.hidden = false;
+        for (const control of controls) control.disabled = false;
+        connect.querySelector("span").textContent = t("sshConnect");
+        feedback.scrollIntoView({ block: "nearest" });
+      }
+    };
+    actions.append(cancel, connect);
+    body.append(feedback);
+    form.append(actions);
+    form.onsubmit = event => event.preventDefault();
+    form.onkeydown = event => { if (event.key === "Enter" && event.target.tagName === "INPUT" && !event.isComposing) { event.preventDefault(); connect.click(); } };
+    dialog.onclose = () => {
+      password.value = "";
+      resolve(saved);
+      dialog.remove();
+    };
+    dialog.append(form);
+    document.body.append(dialog);
+    dialog.showModal();
+    if (existing && auth === "password") password.focus();
+    else if (!existing) fields.host.focus();
+  });
+}
+
+async function addServer(existing) {
+  closeSettings();
+  if (switchingSource || busy) return;
+  const saved = await serverDialog(existing);
+  if (!saved) return;
+  switchingSource = true;
+  renderSources();
+  setStatus(t("loading"), "busy");
+  try {
+    sourceInfo = await request("sources", {});
+    switchingSource = false;
+    invalidateAccounts(saved.id);
+    await switchSource(saved.id, saved.user);
+    if (saved.binary.endsWith("/.local/share/magpie-session-manager/bin/reader-v025") && statusTone !== "error") setStatus(t("sshPrivate"), "success");
+  } catch (error) {
+    switchingSource = false;
+    renderSources();
+    setStatus(error.message, "error");
+  }
+}
+$("settingsAddServer").onclick = () => void addServer();
+
+let serviceDialogOpen = false;
+
+async function openServiceSettings() {
+  if (serviceDialogOpen || busy || switchingSource) return;
+  serviceDialogOpen = true;
+  closeSettings();
+  closeSourceMenu();
+  setStatus(t("loading"), "busy");
+  let config;
+  try { config = await request("service-config", { op: "get" }); }
+  catch (error) { serviceDialogOpen = false; setStatus(error.message, "error"); return; }
+  setStatus("", "neutral");
+  const dialog = node("dialog", null, "modal service-settings-dialog");
+  const form = node("form", null, "modal-form service-settings-form");
+  const title = node("h2", t("accessSettings"), "modal-title");
+  title.prepend(icon("lock"));
+  form.append(title);
+  const feedback = node("p", "", "service-settings-feedback");
+  feedback.setAttribute("role", "status");
+  const input = (label, value, type = "text", placeholder = "") => {
+    const row = node("label", t(label), "server-dialog-field");
+    const field = node("input", null, "modal-input");
+    field.type = type;
+    field.value = value || "";
+    field.placeholder = placeholder;
+    row.append(field);
+    return { row, field };
+  };
+  const toggle = (label, checked) => {
+    const row = node("label", t(label), "service-setting-toggle");
+    const field = node("input");
+    field.type = "checkbox";
+    field.checked = checked;
+    const track = node("span", null, "switch-track");
+    const control = node("span", null, "switch");
+    control.append(field, track);
+    row.append(control);
+    return { row, field };
+  };
+  const section = title => { const el = node("section", null, "service-settings-section"); el.append(node("h3", t(title))); return el; };
+  const passwordSection = section("accessPassword");
+  const passwordStatus = node("p", t(config.passwordSet ? "passwordSet" : "passwordUnset"), "setting-hint");
+  const password = input("newPassword", "", "password", t("passwordPlaceholder"));
+  password.field.autocomplete = "new-password";
+  const clearPassword = toggle("clearPassword", false);
+  clearPassword.row.hidden = !config.passwordSet || config.passwordLocked;
+  password.field.disabled = config.passwordLocked || !config.canManage;
+  clearPassword.field.disabled = !config.canManage;
+  const confirm = input("repeatPassword", "", "password");
+  confirm.field.autocomplete = "new-password";
+  const changeHint = node("p", t("passwordChangeHint"), "setting-hint");
+  const passwordError = node("p", "", "service-settings-feedback");
+  passwordError.setAttribute("role", "alert");
+  passwordError.hidden = true;
+  confirm.field.oninput = () => { passwordError.hidden = true; };
+  const change = button(t("changePassword"), () => {
+    const editing = password.row.hidden;
+    password.row.hidden = confirm.row.hidden = changeHint.hidden = !editing;
+    change.setAttribute("aria-expanded", String(editing));
+    passwordError.hidden = true;
+    clearPassword.row.hidden = editing;
+    clearPassword.field.checked = false;
+    removeHint.hidden = true;
+    password.field.value = confirm.field.value = "";
+    feedback.textContent = "";
+    if (editing) password.field.focus();
+  }, true, "edit", "btn-secondary");
+  change.hidden = !config.passwordSet || config.passwordLocked || !config.canManage;
+  change.setAttribute("aria-expanded", "false");
+  password.row.hidden = config.passwordSet;
+  confirm.row.hidden = changeHint.hidden = true;
+  passwordSection.append(passwordStatus, change, password.row, confirm.row, passwordError, changeHint, clearPassword.row);
+  const trust = toggle("trustDevice", config.deviceEnabled && trustedHere);
+  trust.field.disabled = !device;
+  if (!config.passwordLocked) passwordSection.append(trust.row, node("p", t("trustHint"), "setting-hint"));
+  const removeHint = node("p", t("removePasswordHint"), "setting-hint");
+  removeHint.hidden = true;
+  passwordSection.append(removeHint);
+  if (config.passwordLocked) passwordSection.append(node("p", t("environmentManaged"), "setting-hint"));
+  password.field.oninput = () => { passwordError.hidden = true; if (password.field.value) { clearPassword.field.checked = false; removeHint.hidden = true; } };
+  clearPassword.field.onchange = () => { removeHint.hidden = !clearPassword.field.checked; if (clearPassword.field.checked) password.field.value = ""; };
+
+  const userSection = section("localServer");
+  const multiUser = toggle("multiUserAccess", config.multiUser);
+  multiUser.field.disabled = config.multiUserLocked || !config.canManage;
+  const rootStatus = node("p", "", "setting-hint");
+  const permissionHint = node("p", t(config.platform === "darwin" ? "authorizeHint" : "linuxRootHint"), "setting-hint");
+  const rootActions = node("div", null, "service-settings-buttons");
+  const check = button(t("checkRoot"), () => void checkPermissions("check"), config.canManage, "refresh", "btn-secondary");
+  const authorize = button(t("authorizeRoot"), () => void checkPermissions("authorize"), config.canManage && config.passwordSet, "lock", "btn-secondary");
+  authorize.hidden = config.platform !== "darwin";
+  const revoke = button(t("revokeRoot"), () => void checkPermissions("revoke"), true, "", "btn-secondary");
+  rootActions.append(check, authorize, revoke);
+  const revokeHint = node("p", t("revokeHint"), "setting-hint");
+  const helper = node("p", config.accountHelper || "", "service-helper-path");
+  helper.hidden = config.platform === "darwin" || !config.accountHelper;
+  function paintPermission(result) {
+    revoke.hidden = !result.readerRule;
+    revoke.disabled = !!result.multiUser;
+    revokeHint.hidden = !result.readerRule || !result.multiUser;
+    authorize.hidden = result.platform !== "darwin" || !!result.rootAuthorized;
+    rootStatus.textContent = t(result.rootAuthorized ? "rootGranted" : "rootNeeded");
+    rootStatus.dataset.authorized = String(!!result.rootAuthorized);
+  }
+  paintPermission(config);
+  userSection.append(multiUser.row, rootStatus, permissionHint, helper, rootActions, revokeHint);
+  if (config.multiUserLocked) userSection.append(node("p", t("environmentManaged"), "setting-hint"));
+
+  const remoteSection = section("remoteNetwork");
+  const remoteEnabled = toggle("remoteAccess", config.remoteEnabled);
+  const host = input("remoteHost", config.remoteHost, "text", "0.0.0.0");
+  const port = input("remotePort", String(config.remotePort), "number");
+  port.field.min = "1024";
+  port.field.max = "65535";
+  port.field.step = "1";
+  const addressRow = node("div", null, "service-address-row");
+  addressRow.append(host.row, port.row);
+  const remoteStatus = node("p", config.remoteActive ? `${t("remoteActive")} · ${config.remoteTLS ? "https" : "http"}://${config.remoteAddress}` : t("remoteInactive"), "setting-hint");
+  if (config.remoteError) remoteStatus.textContent = config.remoteError;
+  remoteSection.append(remoteEnabled.row, addressRow, remoteStatus, node("p", t("remoteBindHint"), "setting-hint"));
+  const tlsOptions = node("details", null, "service-tls");
+  tlsOptions.append(node("summary", t("tlsSettings")));
+  const tlsCert = input("tlsCert", config.tlsCert, "text", "/path/to/cert.pem");
+  const tlsKey = input("tlsKey", config.tlsKey, "text", "/path/to/key.pem");
+  tlsOptions.append(tlsCert.row, tlsKey.row);
+  tlsOptions.open = !!config.tlsCert;
+  remoteSection.append(tlsOptions);
+  const networkLocked = config.remoteLocked || !config.canManage;
+  for (const field of [remoteEnabled.field, host.field, port.field, tlsCert.field, tlsKey.field]) field.disabled = networkLocked;
+  if (config.remoteLocked) remoteSection.append(node("p", t("environmentManaged"), "setting-hint"));
+  if (!config.canManage) form.append(node("p", t("accessLocalOnly"), "modal-note"));
+
+  const buttons = node("div", null, "modal-actions");
+  const cancel = button(t("cancel"), () => closePanel(dialog), true, "", "btn-ghost");
+  const save = button(t("saveSettings"), null, config.canManage, "", "btn-primary");
+  buttons.append(cancel, save);
+  const tabs = node("div", null, "ssh-methods access-tabs");
+  tabs.setAttribute("role", "group");
+  tabs.setAttribute("aria-label", t("accessSettings"));
+  const pages = [passwordSection, userSection, remoteSection];
+  const body = node("div", null, "panel-scroll");
+  function showSection(index) {
+    const height = body.offsetHeight;
+    tabs.style.setProperty("--tab", index);
+    pages.forEach((page, i) => {
+      page.hidden = i !== index;
+      tabs.children[i].setAttribute("aria-pressed", String(i === index));
+    });
+    body.scrollTop = 0;
+    animatePanelSize(body, height);
+  }
+  pages.forEach((page, index) => {
+    const heading = page.querySelector("h3");
+    tabs.append(button(heading.textContent, () => showSection(index)));
+    heading.classList.add("sr-only");
+  });
+  body.append(...pages);
+  form.append(tabs, body, feedback, buttons);
+  showSection(0);
+  form.addEventListener("invalid", event => {
+    const index = pages.findIndex(page => page.contains(event.target));
+    if (index >= 0) showSection(index);
+  }, true);
+  dialog.append(form);
+  document.body.append(dialog);
+  let operating = false;
+  function setOperating(value) {
+    operating = value;
+    change.disabled = value;
+    save.disabled = value || !config.canManage;
+    check.disabled = value || !config.canManage;
+    authorize.disabled = value || !config.canManage || !config.passwordSet;
+    revoke.disabled = value || config.multiUser;
+    cancel.disabled = value;
+  }
+  async function checkPermissions(op) {
+    if (operating) return;
+    setOperating(true);
+    feedback.textContent = t("loading");
+    try {
+      const result = await request("service-config", { op });
+      paintPermission(result);
+      feedback.textContent = "";
+    } catch (error) { feedback.textContent = error.message; }
+    finally { setOperating(false); }
+  }
+  form.onsubmit = event => event.preventDefault();
+  form.onkeydown = event => {
+    if (event.key === "Enter" && event.target.tagName === "INPUT" && !event.isComposing) { event.preventDefault(); save.click(); }
+  };
+  save.onclick = async () => {
+    if (operating || !config.canManage || !form.reportValidity()) return;
+    if (!confirm.row.hidden && (!password.field.value || password.field.value !== confirm.field.value)) {
+      showSection(0);
+      passwordError.textContent = password.field.value ? t("passwordMismatch") : t("passwordPlaceholder");
+      passwordError.hidden = false;
+      (password.field.value ? confirm.field : password.field).focus();
+      return;
+    }
+    if ((multiUser.field.checked || remoteEnabled.field.checked) && (!config.passwordSet || clearPassword.field.checked) && !password.field.value) {
+      showSection(0);
+      feedback.textContent = t("passwordRequired");
+      return;
+    }
+    setOperating(true);
+    const passwordChanged = !!password.field.value || clearPassword.field.checked;
+    try {
+      await request("service-config", { op: "save", password: password.field.value,
+        device: trust.field.checked && !clearPassword.field.checked && (config.passwordSet || password.field.value) ? device : "",
+        forgetDevice: trustedHere && !trust.field.checked, clearPassword: clearPassword.field.checked,
+        multiUser: multiUser.field.checked, remoteEnabled: remoteEnabled.field.checked, remoteHost: host.field.value,
+        remotePort: Number(port.field.value), tlsCert: tlsCert.field.value, tlsKey: tlsKey.field.value });
+      trustedHere = trust.field.checked && !clearPassword.field.checked && !!(config.passwordSet || password.field.value);
+      password.field.value = confirm.field.value = "";
+      if (passwordChanged) { location.reload(); return; }
+      closePanel(dialog);
+      sourceInfo = await request("sources", {});
+      invalidateAccounts();
+      const sourceAllowed = !selectedSource || sourceInfo.servers.some(server => server.id === selectedSource);
+      const accountAllowed = !!selectedSource || sourceInfo.multiUser || selectedAccount === sourceInfo.current.name;
+      if (selectedGroup && serverGroups().has(selectedGroup.key)) await switchGroup(selectedGroup.key, serverGroups().get(selectedGroup.key));
+      else if (!sourceAllowed || !accountAllowed) await switchSource("", sourceInfo.current.name);
+      else { await loadSourceAccounts(selectedSource); renderSources(); }
+      setStatus(t("settingsSaved"), "success");
+    } catch (error) { feedback.textContent = error.message; setStatus(error.message, "error"); }
+    finally { setOperating(false); }
+  };
+  dialog.oncancel = event => { event.preventDefault(); if (!operating) closePanel(dialog); };
+  dialog.onclose = () => { dialog.remove(); serviceDialogOpen = false; };
+  dialog.showModal();
+}
+$("serviceSettingsButton").onclick = () => void openServiceSettings();
+
+async function removeServer(source) {
+  if (!source || busy || switchingSource) return;
+  const server = sourceInfo.servers.find(item => item.id === source);
+  if (!server) return;
+  closeSettings();
+  if (!await ask(format("removeServerConfirm", { server: `${server.user}@${serverAddress(server)}` }), null)) return;
+  switchingSource = true;
+  renderSources();
+  try {
+    await request("servers", { op: "remove", source });
+    sourceInfo = await request("sources", {});
+    invalidateAccounts(source);
+    switchingSource = false;
+    if (selectedGroup && selectedGroup.key === serverAddress(server).toLowerCase() && serverGroups().has(selectedGroup.key)) {
+      await switchGroup(selectedGroup.key, serverGroups().get(selectedGroup.key));
+    } else if (source === selectedSource) await switchSource("", sourceInfo.current.name);
+    else renderSources();
+  } catch (error) {
+    switchingSource = false;
+    renderSources();
+    setStatus(error.message, "error");
+  }
+}
+
 async function initialize() {
+  if (!token && device && document.querySelector('meta[name="device-login"]').content === "true") {
+    try {
+      const response = await fetch("api/login", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ device }) });
+      if (response.ok) { token = (await response.json()).token; trustedHere = true; }
+    } catch { /* Fall through to interactive login. */ }
+  }
+  if (!token) await authenticate();
+  const sources = request("sources", {}).catch(error => ({error}));
   try {
     const preferences = await request("preferences", {});
     language = preferences.language === "en" || preferences.language === "zh" ? preferences.language : language;
+    chatOnly = preferences.chatOnly === true;
+    if (document.querySelector('meta[name="local-page"]').content !== "true") {
+      try { chatOnly = localStorage.getItem(chatPreference) === "true"; } catch { chatOnly = false; }
+    }
     $("terminal").value = preferences.terminal || "Ghostty";
   } catch (error) {
     setStatus(error.message, "error");
   }
   $("lang").value = language;
   labels({ rerender: false });
+  try {
+    const initial = await sources;
+    if (initial.error) throw initial.error;
+    sourceInfo = initial;
+    selectedAccount = sourceInfo.current.name;
+    renderSources();
+  } catch (error) { setStatus(error.message, "error"); }
   await load(true, { resetScroll: true });
+  if (!selected && !detailLoading) drawDetail();
   setInterval(checkHistory, 5000);
   window.addEventListener("focus", checkHistory);
   window.addEventListener("pageshow", checkHistory);
   document.addEventListener("visibilitychange", checkHistory);
   $("auto").addEventListener("change", checkHistory);
+}
+
+function authenticate() {
+  return new Promise(resolve => {
+    const dialog = node("dialog", null, "modal");
+    const panel = node("div", null, "modal-form");
+    panel.append(node("h2", t("unlock"), "modal-title"));
+    const label = node("label", t("accessPassword"), "server-dialog-field");
+    const field = node("input", null, "modal-input");
+    field.type = "password";
+    field.autocomplete = "current-password";
+    label.append(field);
+    const feedback = node("p", "", "modal-note");
+    feedback.setAttribute("role", "status");
+    const submit = button(t("signIn"), async () => {
+      if (!field.value || submit.disabled) return;
+      submit.disabled = true;
+      try {
+        const response = await fetch("api/login", {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ password: field.value })
+        });
+        if (!response.ok) throw new Error(response.status === 401 ? t("invalidPassword") : response.statusText);
+        token = (await response.json()).token;
+        field.value = "";
+        dialog.close();
+        dialog.remove();
+        resolve();
+      } catch (error) {
+        feedback.textContent = error.message;
+        field.select();
+      } finally { submit.disabled = false; }
+    }, true, "", "btn-primary");
+    field.onkeydown = event => { if (event.key === "Enter") submit.click(); };
+    dialog.oncancel = event => event.preventDefault();
+    panel.append(label, feedback, submit);
+    dialog.append(panel);
+    document.body.append(dialog);
+    dialog.showModal();
+    field.focus();
+  });
 }
 
 void initialize();

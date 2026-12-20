@@ -106,6 +106,11 @@ func ManagerParts(s Session, visit func(Part) bool) error {
 // ManagerTrashFiles deliberately exposes only complete, standalone regular
 // files. Magpie's database and multi-file deletion paths require extra writes.
 func ManagerTrashFiles(s Managed) ([]string, error) {
+	return ManagerTrashPreview(s, nil)
+}
+
+// Only list previews share directory checks. Actual removal rechecks every path.
+func ManagerTrashPreview(s Managed, dirs map[string]bool) ([]string, error) {
 	if !Reads(s.Agent) || !s.Deletable || s.Forget || s.ReadOnly || s.WSL != "" ||
 		s.Files != 1 || len(s.Copies) != 0 || len(s.Subagents) != 0 || s.BranchOf != "" {
 		return nil, errors.New("session is not a standalone file")
@@ -118,12 +123,26 @@ func ManagerTrashFiles(s Managed) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	resolved, err := filepath.EvalSymlinks(s.Path)
-	if err != nil {
-		return nil, err
-	}
-	if !info.Mode().IsRegular() || resolved != filepath.Clean(s.Path) {
+	if !info.Mode().IsRegular() || filepath.Clean(s.Path) != s.Path {
 		return nil, errors.New("session path is not a regular file at its recorded location")
 	}
+	dir := filepath.Dir(s.Path)
+	if !dirs[dir] {
+		resolved, err := filepath.EvalSymlinks(dir)
+		if err != nil {
+			return nil, err
+		}
+		if resolved != dir {
+			return nil, errors.New("session directory contains a symbolic link")
+		}
+		if dirs != nil {
+			dirs[dir] = true
+		}
+	}
 	return []string{s.Path}, nil
+}
+
+func managerClaudeMessage(line []byte) bool {
+	kind := gjson.GetBytes(line, "type").Str
+	return kind == "user" || kind == "assistant"
 }

@@ -1,9 +1,13 @@
 #!/bin/sh
 set -eu
-if [ "$#" -ne 1 ]; then
-  echo "Usage: $0 PATH_TO_MAGPIE_761a2fdc_SOURCE" >&2
+if [ "$#" -lt 1 ] || [ "$#" -gt 2 ]; then
+  echo "Usage: $0 PATH_TO_MAGPIE_761a2fdc_SOURCE [--binary-only|--all]" >&2
   exit 2
 fi
+case "${2:-}" in
+  ""|--binary-only|--all) ;;
+  *) echo "Unknown build option: $2" >&2; exit 2 ;;
+esac
 native_dir=$(cd "$(dirname "$0")" && pwd)
 source_dir=$(cd "$1" && pwd)
 patch_file="$source_dir/internal/sessions/sessions.go"
@@ -24,6 +28,13 @@ if original in source:
     path.write_text(source.replace(original, replacement, 1))
 elif replacement not in source:
     raise SystemExit("Unexpected source revision. Use the pinned Magpie checkout.")
+original = 'func saveCacheWithin(gap time.Duration) {'
+replacement = original + '\n\tif os.Getenv("SESSION_MANAGER_NO_DISK_CACHE") == "1" { return }'
+source = path.read_text()
+if replacement not in source:
+    if original not in source:
+        raise SystemExit("Unexpected cache implementation")
+    path.write_text(source.replace(original, replacement, 1))
 PY
 access_file="$source_dir/internal/sessions/access.go"
 python3 - "$access_file" <<'PY_ACCESS'
@@ -55,11 +66,26 @@ if "managerFull bool" not in source:
     source = source.replace("if len(s.order) > 256 {", "if !s.managerFull && len(s.order) > 256 {", 1)
     path.write_text(source)
 PY_GEMINI
+# The pinned reader prefilters on compact JSON. Allow valid spaced JSONL
+# through to the same parser without touching the original conversation.
+python3 - "$source_dir/internal/sessions/content.go" <<'PY_CONTENT'
+from pathlib import Path
+import sys
+path = Path(sys.argv[1])
+source = path.read_text()
+old = 'if !user && !asst {'
+new = 'if !user && !asst && !managerClaudeMessage(b) {'
+if new not in source:
+    if source.count(old) != 1:
+        raise SystemExit("unexpected Claude transcript reader")
+    path.write_text(source.replace(old, new, 1))
+PY_CONTENT
 cp "$native_dir/minimax.go" "$source_dir/internal/sessions/session_manager_minimax.go"
 cp "$native_dir/adapters.go" "$source_dir/internal/sessions/session_manager_adapters.go"
 cp "$native_dir/context.go" "$source_dir/internal/sessions/session_manager_context.go"
-cp "$native_dir/main.go" "$source_dir/cmd/session-manager/main.go"
-cp "$native_dir/zcode_trash.go" "$source_dir/cmd/session-manager/zcode_trash.go"
+for name in group batch main remember password_ssh sources authorization service zcode_trash; do
+  cp "$native_dir/$name.go" "$source_dir/cmd/session-manager/$name.go"
+done
 cp "$native_dir/sessions.go" "$source_dir/internal/sessions/session_manager.go"
 mkdir -p "$source_dir/cmd/session-manager-iconlist"
 cat > "$source_dir/cmd/session-manager-iconlist/main.go" <<'GO_ICONLIST'
@@ -94,6 +120,7 @@ func main() {
 }
 GO_ICONLIST
 cd "$source_dir"
+if [ "${2:-}" != "--binary-only" ]; then
 python3 - "$source_dir/internal/gui/assets/icons" "$native_dir/../page/icons" "$source_dir" "$native_dir/main.go" <<'PY_ICONS'
 import json
 import os
@@ -110,6 +137,8 @@ main_source = pathlib.Path(sys.argv[4]).read_text()
 image_suffixes = {".svg", ".png", ".jpg", ".jpeg", ".webp"}
 
 run_env = os.environ | {"CGO_ENABLED": "0"}
+run_env.pop("GOOS", None)
+run_env.pop("GOARCH", None)
 registry_run = subprocess.run(
     ["go", "run", "./cmd/session-manager-iconlist"],
     cwd=source_root,
@@ -187,4 +216,26 @@ if obsolete:
     if trashed.returncode != 0:
         raise SystemExit("trash failed while removing unreferenced packaged icons")
 PY_ICONS
-CGO_ENABLED=0 go build -trimpath -buildvcs=false -ldflags="-s -w" -o "$native_dir/../bin/session-manager" ./cmd/session-manager
+fi
+build_binary() {
+  target_os=$1
+  target_arch=$2
+  CGO_ENABLED=0 GOOS="$target_os" GOARCH="$target_arch" go build -trimpath -buildvcs=false -ldflags="-s -w" -o "$native_dir/../bin/session-manager-$target_os-$target_arch" ./cmd/session-manager
+  if [ "$target_os" = "$(go env GOHOSTOS)" ] && [ "$target_arch" = "$(go env GOHOSTARCH)" ]; then
+    alias_path="$native_dir/../bin/session-manager"
+    if [ "$(readlink "$alias_path" || true)" != "session-manager-$target_os-$target_arch" ] && { [ -e "$alias_path" ] || [ -L "$alias_path" ]; }; then
+      trash "$alias_path"
+    fi
+    if [ ! -L "$alias_path" ]; then
+      ln -s "session-manager-$target_os-$target_arch" "$alias_path"
+    fi
+  fi
+}
+if [ "${2:-}" = "--all" ]; then
+  build_binary darwin arm64
+  build_binary darwin amd64
+  build_binary linux arm64
+  build_binary linux amd64
+else
+  build_binary "${GOOS:-$(go env GOOS)}" "${GOARCH:-$(go env GOARCH)}"
+fi

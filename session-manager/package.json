@@ -1,7 +1,7 @@
 {
   "name": "magpie-session-manager",
-  "version": "0.1.0",
-  "description": "Local session history for Magpie agents",
+  "version": "0.3.0",
+  "description": "Local and remote session history for Magpie agents",
   "type": "module",
   "keywords": [
     "magpie-plugin",
@@ -17,9 +17,21 @@
         "zh": "会话管理",
         "zh-TW": "工作階段管理"
       },
-      "file": "page/index.html"
+      "file": "page/index.html",
+      "service": {
+        "port": 48237
+      }
     },
     "hooks": "./host.hooks.mjs",
-    "permissions": []
+    "permissions": [],
+    "name": "Session Manager",
+    "summary": {
+      "zh": "管理本机和 SSH 服务器的 AI 会话，支持仅看对话、多用户聚合、搜索与批量导出。",
+      "en": "Browse local and SSH agent sessions with chat-only mode, multi-user search and batch exports."
+    }
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/lemonevo/magpie-plugins.git"
   }
 }

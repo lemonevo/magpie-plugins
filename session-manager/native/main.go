@@ -2,28 +2,25 @@ package main
 
 import (
 	"context"
-	"crypto/rand"
 	"crypto/sha256"
-	"crypto/subtle"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"log"
 	"maps"
-	"net"
 	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"runtime/debug"
 	"sort"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 
 	"github.com/yetone/magpie/internal/agent"
 	"github.com/yetone/magpie/internal/plugin"
@@ -61,10 +58,16 @@ var mainstreamAgentIDs = map[string]bool{
 }
 
 type input struct {
+	ChatOnly                                                 *bool    `json:"chatOnly,omitempty"`
+	Members                                                  []member `json:"members,omitempty"`
 	Agent, Query, Key, Op, Title, Format, Terminal, Language string
+	Source, Account                                          string
+	Server                                                   remoteServer
 	Keys                                                     []string
 	Page, Offset, Limit                                      int
 	Grouped, Refresh                                         bool
+	allowTrash, readOnly, viewer                             bool
+	sshPassword                                              string
 }
 
 type agentRow struct {
@@ -79,6 +82,7 @@ type agentRow struct {
 }
 
 type row struct {
+	Owner      string     `json:"owner,omitempty"`
 	Revision   string     `json:"revision"`
 	Key        string     `json:"key"`
 	ID         string     `json:"id"`
@@ -90,6 +94,7 @@ type row struct {
 	Updated    *time.Time `json:"updated"`
 	Last       string     `json:"last"`
 	Resume     string     `json:"resume"`
+	CanResume  bool       `json:"canResume"`
 	Rename     bool       `json:"rename"`
 	Trash      bool       `json:"trash"`
 	Reveal     bool       `json:"reveal"`
@@ -106,6 +111,7 @@ type projectInfo struct {
 }
 
 type preferences struct {
+	ChatOnly bool   `json:"chatOnly"`
 	Terminal string `json:"terminal"`
 	Language string `json:"language"`
 }
@@ -121,29 +127,35 @@ type searchResult struct {
 }
 
 type manager struct {
-	mu             sync.RWMutex
-	refreshMu      sync.Mutex
-	trashMu        sync.Mutex
-	prefsMu        sync.Mutex
-	summaryMu      sync.Mutex
-	items          map[string]sessions.Managed
-	agents         []agentRow
-	titles         map[string]string
-	agentOverrides map[string]string
-	trashable      map[string]bool
-	summaryCache   map[string]summaryCacheEntry
-	searchCache    map[string]searchResult
-	stateDir       string
-	scanned        time.Time
-	prefs          preferences
+	readOnly          bool
+	mu                sync.RWMutex
+	refreshMu         sync.Mutex
+	trashMu           sync.Mutex
+	prefsMu           sync.Mutex
+	summaryMu         sync.Mutex
+	items             map[string]*sessions.Managed
+	byTime, byProject []*sessions.Managed
+	agents            []agentRow
+	titles            map[string]string
+	agentOverrides    map[string]string
+	trashable         map[string]bool
+	summaryCache      map[string]summaryCacheEntry
+	searchCache       map[string]searchResult
+	stateDir          string
+	scanned           time.Time
+	prefs             preferences
 }
 
 type managerView struct {
-	items          map[string]sessions.Managed
-	agents         []agentRow
-	titles         map[string]string
-	agentOverrides map[string]string
-	trashable      map[string]bool
+	previewDirs       map[string]bool
+	allowTrash        bool
+	readOnly          bool
+	items             map[string]*sessions.Managed
+	byTime, byProject []*sessions.Managed
+	agents            []agentRow
+	titles            map[string]string
+	agentOverrides    map[string]string
+	trashable         map[string]bool
 }
 
 func keyOf(s sessions.Managed) string { return s.Agent + ":" + s.ID }
@@ -173,18 +185,20 @@ func (m *manager) snapshot() managerView {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	return managerView{
-		items:          maps.Clone(m.items),
-		agents:         append([]agentRow(nil), m.agents...),
-		titles:         maps.Clone(m.titles),
-		agentOverrides: maps.Clone(m.agentOverrides),
-		trashable:      maps.Clone(m.trashable),
+		readOnly: m.readOnly,
+		// Refresh and rename publish replacements. Published maps and slices are immutable.
+		items: m.items, byTime: m.byTime, byProject: m.byProject,
+		agents:         m.agents,
+		titles:         m.titles,
+		agentOverrides: m.agentOverrides,
+		trashable:      m.trashable,
 	}
 }
 
 func (m *manager) overridesSnapshot() map[string]string {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
-	return maps.Clone(m.agentOverrides)
+	return m.agentOverrides
 }
 
 func (m *manager) needsRefresh(after time.Time) bool {
@@ -220,18 +234,33 @@ func (m *manager) ensureFresh(force bool) {
 func (m *manager) refreshOnce() {
 	overrides := m.overridesSnapshot()
 	counts := map[string]int{}
-	nextItems := map[string]sessions.Managed{}
-	for _, item := range sessions.ManagerSessions() {
+	all := sessions.ManagerSessions()
+	nextItems := make(map[string]*sessions.Managed, len(all))
+	for i := range all {
+		item := &all[i]
 		if item.ID != "" && sessions.Reads(item.Agent) {
-			nextItems[keyOf(item)] = item
+			nextItems[keyOf(*item)] = item
 		}
 	}
+	byTime := make([]*sessions.Managed, 0, len(nextItems))
 	for _, item := range nextItems {
-		counts[displayedAgent(overrides, item)]++
+		counts[displayedAgent(overrides, *item)]++
+		byTime = append(byTime, item)
 	}
+	sort.Slice(byTime, func(i, j int) bool {
+		a, b := byTime[i], byTime[j]
+		if !a.Last.Equal(b.Last) {
+			return a.Last.After(b.Last)
+		}
+		return keyOf(*a) < keyOf(*b)
+	})
+	byProject := append([]*sessions.Managed(nil), byTime...)
+	sort.SliceStable(byProject, func(i, j int) bool { return byProject[i].Cwd < byProject[j].Cwd })
 	nextTrashable := map[string]bool{}
-	for key := range zCodeTrashable(nextItems) {
-		nextTrashable[key] = true
+	if !m.readOnly {
+		for key := range zCodeTrashable(nextItems) {
+			nextTrashable[key] = true
+		}
 	}
 	readers := map[string]bool{}
 	for _, id := range sessions.ManagerReaderIDs() {
@@ -257,6 +286,7 @@ func (m *manager) refreshOnce() {
 
 	m.mu.Lock()
 	m.items = nextItems
+	m.byTime, m.byProject = byTime, byProject
 	m.agents = nextAgents
 	m.trashable = nextTrashable
 	m.scanned = scanned
@@ -292,7 +322,7 @@ func (m *manager) row(v managerView, s sessions.Managed, last string) row {
 		model = s.Models[0].Model
 	}
 	canReveal := false
-	if filepath.IsAbs(s.Path) {
+	if !v.readOnly && filepath.IsAbs(s.Path) {
 		if info, err := os.Stat(filepath.Dir(s.Path)); err == nil {
 			canReveal = info.IsDir()
 		}
@@ -301,25 +331,44 @@ func (m *manager) row(v managerView, s sessions.Managed, last string) row {
 		Revision: sessionRevision(s),
 		Key:      keyOf(s), ID: s.ID, Agent: v.displayedAgent(s), Cwd: s.Cwd,
 		Title: title, Model: model, Created: validTime(s.Start), Updated: validTime(s.Last),
-		Last: last, Resume: s.Resume, Rename: true, Trash: v.canTrash(s),
+		Last: last, Resume: s.Resume, CanResume: !v.readOnly && s.Resume != "", Rename: !v.readOnly, Trash: v.canTrash(s),
 		Reveal: canReveal, Transcript: s.Transcript,
 	}
 }
 
 func (v managerView) canTrash(s sessions.Managed) bool {
-	if _, err := sessions.ManagerTrashFiles(s); err == nil {
+	if v.readOnly && !v.allowTrash {
+		return false
+	}
+	if _, err := sessions.ManagerTrashPreview(s, v.previewDirs); err == nil {
 		return true
 	}
 	return v.trashable[keyOf(s)]
 }
 
 func sample(text string) string {
-	flat := strings.Join(strings.Fields(text), " ")
-	chars := []rune(flat)
-	if len(chars) > 180 {
-		return string(chars[:180]) + "…"
+	// Bound work and retained storage even for multi-megabyte messages.
+	var out strings.Builder
+	space := false
+	n := 0
+	for _, c := range text {
+		if unicode.IsSpace(c) {
+			space = n > 0
+			continue
+		}
+		if space && n < 180 {
+			out.WriteByte(' ')
+			n++
+		}
+		if n == 180 {
+			out.WriteRune('…')
+			break
+		}
+		space = false
+		out.WriteRune(c)
+		n++
 	}
-	return flat
+	return out.String()
 }
 
 func summarize(s sessions.Managed) string {
@@ -427,26 +476,37 @@ func (m *manager) matches(ctx context.Context, v managerView, s sessions.Managed
 func (m *manager) list(in input, r *http.Request) any {
 	m.ensureFresh(in.Refresh)
 	v := m.snapshot()
+	v.readOnly = v.readOnly || in.readOnly
+	v.allowTrash = in.allowTrash
+	v.previewDirs = make(map[string]bool)
 	query := strings.ToLower(in.Query)
-	var matches []sessions.Managed
-	for _, s := range v.items {
-		if r.Context().Err() != nil {
-			break
-		}
-		if (in.Agent == "" || in.Agent == v.displayedAgent(s)) && m.matches(r.Context(), v, s, query) {
-			matches = append(matches, s)
-		}
+	matches := v.byTime
+	if in.Grouped {
+		matches = v.byProject
 	}
-	sort.Slice(matches, func(i, j int) bool {
-		a, b := matches[i], matches[j]
-		if in.Grouped && a.Cwd != b.Cwd {
-			return a.Cwd < b.Cwd
+	if in.Agent != "" || query != "" {
+		filtered := make([]*sessions.Managed, 0, len(matches))
+		ctx := r.Context()
+		for _, s := range matches {
+			if ctx.Err() != nil {
+				break
+			}
+			if (in.Agent == "" || in.Agent == v.displayedAgent(*s)) && m.matches(ctx, v, *s, query) {
+				filtered = append(filtered, s)
+			}
 		}
-		if !a.Last.Equal(b.Last) {
-			return a.Last.After(b.Last)
+		matches = filtered
+	}
+	if in.Op == "selection" {
+		selection := make([]selectionItem, 0, len(matches))
+		for _, session := range matches {
+			trash := v.canTrash(*session)
+			if session.Transcript || trash {
+				selection = append(selection, selectionItem{keyOf(*session), trash, session.Transcript})
+			}
 		}
-		return keyOf(a) < keyOf(b)
-	})
+		return selectionResult{selection}
+	}
 	projects := map[string]projectInfo{}
 	if in.Grouped {
 		for _, s := range matches {
@@ -455,49 +515,37 @@ func (m *manager) list(in input, r *http.Request) any {
 				info.Keys = []string{}
 			}
 			info.Total++
-			if v.canTrash(s) {
+			if v.canTrash(*s) {
 				info.Deletable++
-				info.Keys = append(info.Keys, keyOf(s))
+				info.Keys = append(info.Keys, keyOf(*s))
 			}
 			projects[s.Cwd] = info
 		}
 	}
 	p := min(max(in.Page, 0), len(matches)/pageSize)
-	rows := []row{}
+	rows := make([]row, 0, min(len(matches), pageSize))
 	for _, s := range matches[p*pageSize : min((p+1)*pageSize, len(matches))] {
 		if r.Context().Err() != nil {
 			break
 		}
-		item := m.row(v, s, "")
-		item.Last = m.summary(s, item.Revision)
+		item := m.row(v, *s, "")
+		item.Last = m.summary(*s, item.Revision)
 		rows = append(rows, item)
 	}
 	// The open conversation can move off the current page as other rows arrive.
 	var selectedRevision string
 	if selected, ok := v.items[in.Key]; ok {
-		selectedRevision = sessionRevision(selected)
+		selectedRevision = sessionRevision(*selected)
 	}
-	return map[string]any{
-		"selectedRevision": selectedRevision,
-		"rows":             rows, "agents": v.agents, "projects": projects,
-		"total": len(matches), "all": len(v.items), "pageSize": pageSize,
-	}
+	return memberPage{Rows: rows, Agents: v.agents, Projects: projects, Total: len(matches), All: len(v.items), PageSize: pageSize, SelectedRevision: selectedRevision, ReadOnly: v.readOnly, RemoteTrash: v.allowTrash}
 }
 
 func (m *manager) find(v managerView, key string) (sessions.Managed, error) {
-	s, ok := v.items[key]
-	if !ok || !sessions.Reads(s.Agent) {
-		return s, errors.New("session unavailable")
+	s := v.items[key]
+	if s == nil || !sessions.Reads(s.Agent) {
+		return sessions.Managed{}, errors.New("session unavailable")
 	}
-	return s, nil
-}
-
-func (m *manager) findLocked(key string) (sessions.Managed, error) {
-	s, ok := m.items[key]
-	if !ok || !sessions.Reads(s.Agent) {
-		return s, errors.New("session unavailable")
-	}
-	return s, nil
+	return *s, nil
 }
 
 type detail struct {
@@ -553,17 +601,14 @@ func (m *manager) renameSession(key, title string) error {
 	m.ensureFresh(false)
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if _, err := m.findLocked(key); err != nil {
+	if _, err := m.find(managerView{items: m.items}, key); err != nil {
 		return err
 	}
 	title = strings.TrimSpace(title)
 	if title == "" || len([]rune(title)) > 300 {
 		return errors.New("title must contain 1–300 characters")
 	}
-	next := make(map[string]string, len(m.titles)+1)
-	for k, v := range m.titles {
-		next[k] = v
-	}
+	next := maps.Clone(m.titles)
 	next[key] = title
 	if err := m.store("titles.json", next); err != nil {
 		return err
@@ -576,6 +621,9 @@ func (m *manager) preference(in input) (preferences, error) {
 	m.prefsMu.Lock()
 	defer m.prefsMu.Unlock()
 	next := m.prefs
+	if in.ChatOnly != nil {
+		next.ChatOnly = *in.ChatOnly
+	}
 	if in.Terminal != "" {
 		switch in.Terminal {
 		case "Ghostty", "Terminal", "iTerm":
@@ -647,17 +695,16 @@ end run`, s.Resume).Run()
 
 var fileName = regexp.MustCompile("[^A-Za-z0-9_.-]+")
 
-func (m *manager) export(v managerView, s sessions.Managed, format string) (string, error) {
+func (m *manager) exportData(v managerView, s sessions.Managed, format string) ([]byte, error) {
 	if !s.Transcript {
-		return "", sessions.ErrNoTranscript
+		return nil, sessions.ErrNoTranscript
 	}
 	d, err := m.detail(context.Background(), v, s, 0, 0)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return "", err
+	if len(d.Messages) == 0 {
+		return nil, sessions.ErrNoTranscript
 	}
 	var data []byte
 	switch format {
@@ -671,16 +718,32 @@ func (m *manager) export(v managerView, s sessions.Managed, format string) (stri
 		}
 		data = []byte(body.String())
 	default:
-		return "", errors.New("unknown export format")
+		return nil, errors.New("unknown export format")
 	}
 	if err != nil {
-		return "", err
+		return nil, err
 	}
+	return data, err
+}
+
+func exportName(v managerView, s sessions.Managed) string {
 	prefix := fileName.ReplaceAllString(v.displayedAgent(s)+"-"+s.ID, "_")
 	if len(prefix) > 100 {
 		prefix = prefix[:100]
 	}
-	f, err := os.CreateTemp(filepath.Join(home, "Downloads"), prefix+"-*."+format)
+	return prefix
+}
+
+func (m *manager) export(v managerView, s sessions.Managed, format string) (string, error) {
+	data, err := m.exportData(v, s, format)
+	if err != nil {
+		return "", err
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", err
+	}
+	f, err := os.CreateTemp(filepath.Join(home, "Downloads"), exportName(v, s)+"-*."+format)
 	if err != nil {
 		return "", err
 	}
@@ -737,7 +800,15 @@ func (m *manager) moveToTrash(keys []string) error {
 			m.refresh()
 			return fmt.Errorf("session file changed after checking it; moved %d of %d files", i, len(paths))
 		}
-		if err := exec.Command("/usr/bin/trash", path).Run(); err != nil {
+		trash := "/usr/bin/trash"
+		if runtime.GOOS == "linux" {
+			var err error
+			trash, err = exec.LookPath("trash")
+			if err != nil {
+				return errors.New("Linux 服务器需要安装 trash-cli（trash 命令），未移动会话")
+			}
+		}
+		if err := exec.Command(trash, path).Run(); err != nil {
 			m.refresh()
 			return fmt.Errorf("trash failed after moving %d of %d files: %w", i, len(paths), err)
 		}
@@ -752,6 +823,39 @@ func (m *manager) moveToTrash(keys []string) error {
 
 func (m *manager) action(in input) (map[string]string, error) {
 	result := map[string]string{}
+	if in.allowTrash && in.Op == "trash" {
+		for _, key := range in.Keys {
+			if strings.HasPrefix(key, "zcode:") {
+				return nil, errors.New("remote database deletion is disabled")
+			}
+		}
+		return result, m.moveToTrash(in.Keys)
+	}
+	if m.readOnly || in.readOnly {
+		m.ensureFresh(false)
+		v := m.snapshot()
+		v.readOnly = true
+		s, err := m.find(v, in.Key)
+		if err != nil {
+			return nil, err
+		}
+		switch in.Op {
+		case "copyID":
+			result["text"] = s.ID
+		case "copyResume":
+			result["text"] = s.Resume
+		case "export":
+			data, err := m.exportData(v, s, in.Format)
+			if err != nil {
+				return nil, err
+			}
+			result["content"] = string(data)
+			result["filename"] = exportName(v, s) + "." + in.Format
+		default:
+			return nil, errors.New("this session source is read-only")
+		}
+		return result, nil
+	}
 	if in.Op == "trash" {
 		return result, m.moveToTrash(in.Keys)
 	}
@@ -791,20 +895,17 @@ func (m *manager) action(in input) (map[string]string, error) {
 	return result, err
 }
 
-func (m *manager) route(w http.ResponseWriter, r *http.Request) (any, error) {
-	var in input
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8<<20)).Decode(&in); err != nil {
-		return nil, err
-	}
-	if r.URL.Path == "/api/preferences" {
+func (m *manager) dispatch(path string, in input, r *http.Request) (any, error) {
+	switch path {
+	case "/api/preferences":
 		return m.preference(in)
-	}
-	switch r.URL.Path {
 	case "/api/list":
 		return m.list(in, r), nil
 	case "/api/detail":
 		m.ensureFresh(false)
 		v := m.snapshot()
+		v.readOnly = v.readOnly || in.readOnly
+		v.allowTrash = in.allowTrash
 		s, err := m.find(v, in.Key)
 		if err != nil {
 			return nil, err
@@ -817,55 +918,27 @@ func (m *manager) route(w http.ResponseWriter, r *http.Request) (any, error) {
 	}
 }
 
-func main() {
-	// Bound idle heap growth after large transcripts while respecting host tuning.
-	if os.Getenv("GOMEMLIMIT") == "" {
-		debug.SetMemoryLimit(128 << 20)
-	}
-	if len(os.Args) != 2 {
-		log.Fatal("usage: session-manager HELPER_PAGE_DIRECTORY")
-	}
-	address := defaultAddress
-	if value := os.Getenv("SESSION_MANAGER_TEST_PORT"); value != "" {
-		if port, err := strconv.Atoi(value); err == nil && port > 1024 && port <= 65535 {
-			address = "127.0.0.1:" + strconv.Itoa(port)
-		}
-	}
-	listener, err := net.Listen("tcp", address)
-	if err != nil {
-		log.Fatal(err)
-	}
-	defer listener.Close()
-	// Session Manager is explicitly installed to list every local agent
-	// history. This in-process override does not change Magpie's own
-	// session-read settings on disk.
+func newManager(readOnly, worker bool) (*manager, error) {
 	if err := os.Setenv("SESSION_MANAGER_READ_ALL", "1"); err != nil {
-		log.Fatal(err)
+		return nil, err
 	}
-	parent := os.Getppid()
-	go func() {
-		for range time.NewTicker(200 * time.Millisecond).C {
-			if os.Getppid() != parent {
-				os.Exit(0)
-			}
-		}
-	}()
-	home, err := os.UserHomeDir()
+	dir, err := stateDirectory()
 	if err != nil {
-		log.Fatal(err)
+		return nil, err
 	}
-	dir := os.Getenv("SESSION_MANAGER_STATE_DIR")
-	if !filepath.IsAbs(dir) {
-		dir = filepath.Join(home, "Library", "Application Support", "Magpie Session Manager")
-	}
-	if err := os.MkdirAll(dir, 0700); err != nil {
-		log.Fatal(err)
+	if worker {
+		if err := os.Setenv("SESSION_MANAGER_NO_DISK_CACHE", "1"); err != nil {
+			return nil, err
+		}
+	} else if err := os.MkdirAll(dir, 0700); err != nil {
+		return nil, err
 	}
 	if err := os.Setenv("SESSION_MANAGER_CACHE_DIR", dir); err != nil {
-		log.Fatal(err)
+		return nil, err
 	}
-	m := manager{
-		stateDir: dir, titles: map[string]string{}, agentOverrides: map[string]string{},
+	plugin.ListInBackground(false)
+	m := &manager{
+		readOnly: readOnly, stateDir: dir, titles: map[string]string{}, agentOverrides: map[string]string{},
 		summaryCache: map[string]summaryCacheEntry{}, prefs: preferences{Terminal: "Ghostty"},
 	}
 	if data, err := os.ReadFile(filepath.Join(dir, "preferences.json")); err == nil {
@@ -875,7 +948,7 @@ func main() {
 	}
 	if data, err := os.ReadFile(filepath.Join(dir, "titles.json")); err == nil {
 		if err := json.Unmarshal(data, &m.titles); err != nil {
-			log.Fatal(err)
+			return nil, err
 		}
 	}
 	if m.titles == nil {
@@ -889,89 +962,81 @@ func main() {
 	if m.agentOverrides == nil {
 		m.agentOverrides = map[string]string{}
 	}
-	secret := make([]byte, 32)
-	if _, err := rand.Read(secret); err != nil {
-		log.Fatal(err)
-	}
-	token := hex.EncodeToString(secret)
-	view, err := os.ReadFile(filepath.Join(os.Args[1], "view.html"))
-	if err != nil {
-		log.Fatal(err)
-	}
+	return m, nil
+}
 
-	server := &http.Server{Addr: address, ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 60 * time.Second}
-	server.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Host != address {
-			http.Error(w, "invalid host", http.StatusForbidden)
-			return
-		}
-		w.Header().Set("Cache-Control", "no-store")
-		w.Header().Set("Referrer-Policy", "no-referrer")
-		w.Header().Set("X-Content-Type-Options", "nosniff")
-		if strings.HasPrefix(r.URL.Path, "/api/") {
-			origin := r.Header.Get("Origin")
-			if origin != "" && origin != "null" && origin != "http://"+address {
-				http.Error(w, "invalid origin", http.StatusForbidden)
-				return
-			}
-			if origin == "null" {
-				w.Header().Set("Access-Control-Allow-Origin", "null")
-				w.Header().Set("Access-Control-Allow-Headers", "Content-Type, X-Session-Token")
-				w.Header().Set("Access-Control-Allow-Methods", "POST")
-			}
-			if r.Method == "OPTIONS" {
-				w.WriteHeader(http.StatusNoContent)
-				return
-			}
-			if r.Method != "POST" || subtle.ConstantTimeCompare([]byte(token), []byte(r.Header.Get("X-Session-Token"))) != 1 {
-				http.Error(w, "invalid request", http.StatusForbidden)
-				return
-			}
-			w.Header().Set("Content-Type", "application/json; charset=utf-8")
-			result, err := m.route(w, r)
-			if r.Context().Err() != nil {
-				return
-			}
+func stateDirectory() (string, error) {
+	if dir := os.Getenv("SESSION_MANAGER_STATE_DIR"); filepath.IsAbs(dir) {
+		return dir, nil
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", err
+	}
+	if runtime.GOOS == "darwin" {
+		return filepath.Join(home, "Library", "Application Support", "Magpie Session Manager"), nil
+	}
+	base := os.Getenv("XDG_STATE_HOME")
+	if !filepath.IsAbs(base) {
+		base = filepath.Join(home, ".local", "state")
+	}
+	return filepath.Join(base, "magpie-session-manager"), nil
+}
+
+func main() {
+	if os.Getenv("GOMEMLIMIT") == "" {
+		debug.SetMemoryLimit(128 << 20)
+	}
+	if len(os.Args) >= 2 {
+		switch os.Args[1] {
+		case "--accounts":
+			accounts, err := localAccounts()
 			if err != nil {
-				w.WriteHeader(http.StatusBadRequest)
-				result = map[string]string{"error": err.Error()}
+				log.Fatal(err)
 			}
-			_ = json.NewEncoder(w).Encode(result)
+			for i := range accounts {
+				accounts[i].SupportsTrash = true
+			}
+			if err := json.NewEncoder(os.Stdout).Encode(accounts); err != nil {
+				log.Fatal(err)
+			}
+			return
+		case "--worker", "--remote-worker":
+			if err := runWorker(os.Args[1] == "--remote-worker"); err != nil {
+				log.Fatal(err)
+			}
+			return
+		case "--check-root":
+			if len(os.Args) != 2 || os.Geteuid() != 0 {
+				log.Fatal("root authorization required")
+			}
+			return
+		case "--as", "--remote-as":
+			if len(os.Args) != 3 {
+				log.Fatal("usage: session-manager --as USER")
+			}
+			if err := runAsAccount(os.Args[2], os.Args[1] == "--remote-as"); err != nil {
+				log.Fatal(err)
+			}
 			return
 		}
-		if r.Method != "GET" {
-			http.Error(w, "method not allowed", 405)
-			return
-		}
-		switch r.URL.Path {
-		case "/ping":
-			w.WriteHeader(http.StatusNoContent)
-		case "/":
-			w.Header().Set("Content-Security-Policy", "default-src 'none'; frame-ancestors wails:; script-src http://"+address+"; style-src http://"+address+"; connect-src http://"+address+"; img-src http://"+address+" data:; base-uri 'none'; form-action 'none'")
-			w.Header().Set("Content-Type", "text/html; charset=utf-8")
-			_, _ = io.WriteString(w, strings.ReplaceAll(string(view), "__SESSION_TOKEN__", token))
-		case "/app.js", "/style.css":
-			w.Header().Set("Access-Control-Allow-Origin", "*")
-			http.ServeFile(w, r, filepath.Join(os.Args[1], filepath.Base(r.URL.Path)))
-		case "/icons/manifest.json":
-			w.Header().Set("Cache-Control", "public, max-age=86400")
-			w.Header().Set("Content-Type", "application/json; charset=utf-8")
-			http.ServeFile(w, r, filepath.Join(os.Args[1], "icons", "manifest.json"))
-		default:
-			if strings.HasPrefix(r.URL.Path, "/icons/") {
-				w.Header().Set("Cache-Control", "public, max-age=86400")
-				http.StripPrefix("/icons/", http.FileServer(http.Dir(filepath.Join(os.Args[1], "icons")))).ServeHTTP(w, r)
-				return
+	}
+	args := os.Args[1:]
+	if len(args) == 2 && args[0] == "--plugin" {
+		parent := os.Getppid()
+		go func() {
+			for range time.NewTicker(200 * time.Millisecond).C {
+				if os.Getppid() != parent {
+					os.Exit(0)
+				}
 			}
-			http.NotFound(w, r)
-		}
-	})
-	go func() {
-		// This process only reads local histories. Cached() otherwise starts a
-		// background Magpie plugin host, and that host would load this plug-in
-		// again and launch another helper in a loop.
-		plugin.ListInBackground(false)
-		m.ensureFresh(false)
-	}()
-	log.Fatal(server.Serve(listener))
+		}()
+		args = args[1:]
+	}
+	if len(args) != 1 {
+		log.Fatal("usage: session-manager [--plugin] PAGE_DIRECTORY")
+	}
+	if err := serve(args[0]); err != nil {
+		log.Fatal(err)
+	}
 }

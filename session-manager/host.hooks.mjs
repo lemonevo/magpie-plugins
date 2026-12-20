@@ -1,3 +1,5 @@
+import { createRequire } from "node:module";
+import { existsSync } from "node:fs";
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
@@ -10,7 +12,12 @@ let attempts = 0;
 function launch() {
   if (!enabled || helper) return;
   const began = Date.now();
-  const child = spawn(path("./bin/session-manager"), [path("./page/")], {
+  const arch = { x64: "amd64", arm64: "arm64" }[process.arch];
+  const binary = path(`./bin/session-manager-${process.platform}-${arch}`);
+  const fallback = path("./bin/session-manager");
+  const executable = existsSync(binary) ? binary : existsSync(fallback) ? fallback :
+    createRequire(import.meta.url).resolve(`magpie-session-manager-readers/bin/session-manager-${process.platform}-${arch}`);
+  const child = spawn(executable, ["--plugin", path("./page/")], {
     stdio: ["ignore", "ignore", "inherit"],
   });
   helper = child;

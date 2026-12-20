@@ -65,16 +65,16 @@ func zcodeSet(db *sql.DB, query string) (map[string]bool, error) {
 // zCodeTrashable checks ZCode's own database once per refresh. A row can be
 // removed only when its file is still the native database, no runtime holds
 // it, and no interrupted native purge owns it.
-func zCodeTrashable(items map[string]sessions.Managed) map[string]bool {
+func zCodeTrashable(items map[string]*sessions.Managed) map[string]bool {
 	eligible := map[string]bool{}
-	if len(items) == 0 || zcodeAppRunning() {
+	if len(items) == 0 {
 		return eligible
 	}
 	dbPath := ""
 	type candidate struct{ key, id string }
 	var candidates []candidate
 	for key, item := range items {
-		path, id, ok := zcodeStore(item)
+		path, id, ok := zcodeStore(*item)
 		if !ok {
 			continue
 		}
@@ -86,7 +86,7 @@ func zCodeTrashable(items map[string]sessions.Managed) map[string]bool {
 		}
 		candidates = append(candidates, candidate{key: key, id: id})
 	}
-	if len(candidates) == 0 {
+	if len(candidates) == 0 || zcodeAppRunning() {
 		return eligible
 	}
 	if info, err := os.Lstat(dbPath); err != nil || !info.Mode().IsRegular() {
