@@ -30,10 +30,11 @@ import (
 
 const remoteHelper = "/usr/local/bin/magpie-session-manager"
 const legacyPrivate = "/.local/share/magpie-session-manager/bin/reader"
+const private031 = legacyPrivate + "-v031"
 const previousPrivate = legacyPrivate + "-v025"
-const privateReaderSuffix = legacyPrivate + "-v031"
+const privateReaderSuffix = legacyPrivate + "-v032-search"
 const previousSystem = remoteHelper + "-v025"
-const systemReader = remoteHelper + "-v031"
+const systemReader = remoteHelper + "-v032-search"
 
 var accountName = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.@-]*\$?$`)
 var sshHost = regexp.MustCompile(`^[A-Za-z0-9:][A-Za-z0-9.:%_-]*$`)
@@ -480,10 +481,10 @@ func sshError(operation string, err error) error {
 }
 
 func (s remoteServer) oldReader() bool {
-	return strings.HasSuffix(s.Binary, legacyPrivate) || strings.HasSuffix(s.Binary, previousPrivate) || s.User == "root" && (s.Binary == previousSystem || s.Binary == remoteHelper)
+	return strings.HasSuffix(s.Binary, legacyPrivate) || (strings.HasSuffix(s.Binary, previousPrivate) || strings.HasSuffix(s.Binary, private031) || strings.HasSuffix(s.Binary, legacyPrivate+"-v032")) || s.User == "root" && (s.Binary == remoteHelper+"-v032" || s.Binary == remoteHelper+"-v031" || s.Binary == previousSystem || s.Binary == remoteHelper)
 }
 func (s remoteServer) privateReader() bool {
-	return strings.HasSuffix(s.Binary, previousPrivate) || strings.HasSuffix(s.Binary, privateReaderSuffix) || strings.HasSuffix(s.Binary, legacyPrivate)
+	return (strings.HasSuffix(s.Binary, previousPrivate) || strings.HasSuffix(s.Binary, private031) || strings.HasSuffix(s.Binary, legacyPrivate+"-v032")) || strings.HasSuffix(s.Binary, privateReaderSuffix) || strings.HasSuffix(s.Binary, legacyPrivate)
 }
 
 func (s remoteServer) accounts(ctx context.Context) ([]account, error) {

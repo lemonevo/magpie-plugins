@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 
 	"github.com/tidwall/gjson"
 	"github.com/yetone/magpie/internal/provider"
@@ -105,12 +106,7 @@ func ManagerParts(s Session, visit func(Part) bool) error {
 
 // ManagerTrashFiles deliberately exposes only complete, standalone regular
 // files. Magpie's database and multi-file deletion paths require extra writes.
-func ManagerTrashFiles(s Managed) ([]string, error) {
-	return ManagerTrashPreview(s, nil)
-}
-
-// Only list previews share directory checks. Actual removal rechecks every path.
-func ManagerTrashPreview(s Managed, dirs map[string]bool) ([]string, error) {
+func ManagerTrashFiles(s Managed, dirs map[string]string, recheck bool) ([]string, error) {
 	if !Reads(s.Agent) || !s.Deletable || s.Forget || s.ReadOnly || s.WSL != "" ||
 		s.Files != 1 || len(s.Copies) != 0 || len(s.Subagents) != 0 || s.BranchOf != "" {
 		return nil, errors.New("session is not a standalone file")
@@ -127,19 +123,27 @@ func ManagerTrashPreview(s Managed, dirs map[string]bool) ([]string, error) {
 		return nil, errors.New("session path is not a regular file at its recorded location")
 	}
 	dir := filepath.Dir(s.Path)
-	if !dirs[dir] {
-		resolved, err := filepath.EvalSymlinks(dir)
-		if err != nil {
-			return nil, err
-		}
-		if resolved != dir {
-			return nil, errors.New("session directory contains a symbolic link")
-		}
-		if dirs != nil {
-			dirs[dir] = true
+	// Pin the directory from discovery. A link may lead to another volume,
+	// but the final file must be a regular file owned by this reader.
+	resolved := dirs[dir]
+	if !filepath.IsAbs(resolved) {
+		return nil, errors.New("unresolved session directory")
+	}
+	if resolved != dir {
+		st, ok := info.Sys().(*syscall.Stat_t)
+		if !ok || int(st.Uid) != os.Geteuid() || st.Nlink != 1 {
+			return nil, errors.New("linked session is shared or owned by another account")
 		}
 	}
-	return []string{s.Path}, nil
+	target := filepath.Join(resolved, filepath.Base(s.Path))
+	if recheck {
+		now, err := filepath.EvalSymlinks(dir)
+		actual, e := os.Lstat(target)
+		if err != nil || now != resolved || e != nil || !actual.Mode().IsRegular() || !os.SameFile(info, actual) {
+			return nil, errors.New("会话目录已变化，请刷新后重试")
+		}
+	}
+	return []string{target}, nil
 }
 
 func managerClaudeMessage(line []byte) bool {

@@ -343,10 +343,10 @@ let loadMoreMessages = null;
 let agentOptionsSignature = "";
 let detailSearchQuery = "";
 let detailSearchMatches = [];
-let detailSearchOffsets = [];
+let messageHasHit = [];
 let currentSearchMatch = 0;
 let searchNavigator = null;
-let renderSearchContext = null;
+
 let batchMode = false;
 let showEmptyAgents = false;
 
@@ -399,13 +399,27 @@ function icon(name, cls = "") {
   return svg;
 }
 
+const searchScope = () => $("searchScope").value;
+let detailScope = "";
+function labelSearchScope() {
+  const scope = $("searchScope");
+  const zh = language === "zh";
+  scope.setAttribute("aria-label", zh ? "搜索范围" : "Search in");
+  const labels = zh ? ["标题", "对话内容", "全部"] : ["Title", "Conversation", "All"];
+  Array.from(scope.options).forEach((opt, i) => opt.textContent = labels[i]);
+  const hint = [zh ? "搜索会话标题" : "Search session titles",
+    zh ? "搜索用户和助手的对话" : "Search user and assistant messages", t("placeholder")][scope.selectedIndex];
+  $("query").placeholder = hint;
+  $("query").setAttribute("aria-label", hint);
+}
+
 function searchQuery() {
   return $("query")?.value.trim() || "";
 }
 
-function appendSearchText(target, value) {
+let renderingQuery = "";
+function appendSearchText(target, value, query = renderingQuery) {
   const text = String(value ?? "");
-  const query = searchQuery();
   if (!query) {
     target.append(document.createTextNode(text));
     return;
@@ -417,10 +431,6 @@ function appendSearchText(target, value) {
   while (index >= 0) {
     if (index > cursor) target.append(document.createTextNode(text.slice(cursor, index)));
     const mark = node("mark", text.slice(index, index + needle.length), "search-hit");
-    if (renderSearchContext) {
-      mark.dataset.searchMatch = String(renderSearchContext.base + renderSearchContext.used);
-      renderSearchContext.used++;
-    }
     target.append(mark);
     cursor = index + needle.length;
     index = lower.indexOf(needle, cursor);
@@ -431,43 +441,53 @@ function appendSearchText(target, value) {
 let chatOnly = false;
 const chatPreference = "magpie.session-manager.chatOnly";
 function visibleMessage(message) {
-  return !chatOnly || ((message.role === "user" || message.role === "assistant")
+  return !chatOnly || chatMessage(message);
+}
+function chatMessage(message) {
+  return ((message.role === "user" || message.role === "assistant")
     && (!message.kind || message.kind === "text") && !isSubagentInjected(message));
 }
 
-function collectSearchMatches(messages, query) {
-  const matches = [];
-  const offsets = [];
-  const needle = query.toLowerCase();
-  if (!needle) return { matches, offsets };
-  for (let messageIndex = 0; messageIndex < messages.length; messageIndex++) {
-    offsets[messageIndex] = matches.length;
-    if (!visibleMessage(messages[messageIndex])) continue;
-    const text = String(messages[messageIndex].text ?? "").toLowerCase();
-    let cursor = 0;
-    let index = text.indexOf(needle);
-    while (index >= 0) {
-      matches.push(messageIndex);
-      cursor = index + needle.length;
-      index = text.indexOf(needle, cursor);
+function highlighted(tag, text, cls) {
+  const el = node(tag, null, cls);
+  const title = tag === "h2" || tag === "h3";
+  const enabled = title ? searchScope() !== "chat" : searchScope() !== "title";
+  appendSearchText(el, text, tag === "code" ? renderingQuery : enabled ? searchQuery() : "");
+  return el;
+}
+
+async function adjacentResult(delta) {
+  const index = state.rows.findIndex(row => row.key === selected);
+  let next = index + delta;
+  if (next < 0 || next >= state.rows.length) {
+    const pages = Math.ceil(state.total / state.pageSize);
+    if (pages > 1) {
+      page = (page + delta + pages) % pages;
+      if (!await load() || !state.rows.length) return;
     }
+    next = delta > 0 ? 0 : state.rows.length - 1;
   }
-  offsets[messages.length] = matches.length;
-  return { matches, offsets };
+  const row = state.rows[next];
+  if (!row) return;
+  const el = [...$("rows").querySelectorAll(".row")].find(item => item.dataset.key === row.key);
+  el?.closest("details")?.setAttribute("open", "");
+  el?.scrollIntoView({block:"nearest"});
+  await openSession(row.key, { lastHit: delta < 0 });
 }
 
 function updateSearchNav() {
   const nav = $("searchNav");
   const position = $("searchPosition");
   const total = detailSearchMatches.length;
-  if (!detail || !detailSearchQuery || !total) {
+  if (!detail || !detailSearchQuery || detailSearchQuery !== searchQuery() || (!total && !state.total)) {
     nav.hidden = true;
     return;
   }
   nav.hidden = false;
-  position.textContent = `${currentSearchMatch + 1} / ${total}`;
-  $("searchPrev").disabled = total <= 1;
-  $("searchNext").disabled = total <= 1;
+  position.textContent = (language === "zh" ? "本篇 " : "Here ") + (total ? `${currentSearchMatch + 1}/${total}` : "0");
+  position.title = language === "zh" ? "当前可见内容的匹配数，首尾可切换会话" : "Visible matches. Continue across sessions at either end.";
+  $("searchPrev").disabled = total <= 1 && state.total <= 1;
+  $("searchNext").disabled = total <= 1 && state.total <= 1;
 }
 
 function button(label, click, enabled = true, iconName = "", cls = "", disabledReason = "unavailable") {
@@ -603,7 +623,7 @@ async function request(path, body, signal) {
   const response = await fetch("api/" + path, {
     method: "POST",
     headers: { "Content-Type": "application/json", "X-Session-Token": token },
-    body: JSON.stringify({ source: selectedSource, account: selectedAccount, members, ...body }),
+    body: JSON.stringify({ source: selectedSource, account: selectedAccount, members, searchScope: path === "list" ? searchScope() : undefined, ...body }),
     signal
   });
   // A restarted local helper issues a fresh page token. Reload only an
@@ -624,8 +644,7 @@ function labels({ rerender = true } = {}) {
   document.title = t("title");
   for (const item of document.querySelectorAll("[data-label]")) item.textContent = t(item.dataset.label);
   renderSources();
-  $("query").placeholder = t("placeholder");
-  $("query").setAttribute("aria-label", t("placeholder"));
+  labelSearchScope();
   $("terminal").setAttribute("aria-label", t("terminal"));
   $("lang").setAttribute("aria-label", t("language"));
   $("prev").title = t("previous");
@@ -1176,10 +1195,10 @@ function sessionRow(session) {
   const entry = node("button", null, "entry");
   entry.type = "button";
   entry.onclick = event => selectEntry(event, session);
-  entry.append(node("h3", session.title || session.id, "row-title"));
+  entry.append(highlighted("h3", session.title || session.id, "row-title"));
   const summaryText = cleanSummary(session.last);
   if (summaryText) {
-    const summary = node("p", summaryText, "row-summary");
+    const summary = highlighted("p", summaryText, "row-summary");
     summary.title = summaryText;
     entry.append(summary);
   }
@@ -1364,7 +1383,7 @@ async function load(refresh = false, options = {}) {
       grouped,
       refresh
     }, listAbort.signal);
-    if (ticket !== listing || (sweep && options.silent)) return null;
+    if (ticket !== listing || requestedQuery !== searchQuery() || (sweep && options.silent)) return null;
     displayedQuery = requestedQuery;
     const sameSelection = openKey && selected === openKey;
     const needsDetail = refresh && sameSelection && !detailLoading &&
@@ -1384,12 +1403,17 @@ async function load(refresh = false, options = {}) {
     render({ resetScroll: !options.keepScroll });
     setStatus(next.warning || "", next.warning ? "warn" : "neutral");
     const query = searchQuery();
-    if (options.jumpFirst && query && next.rows.length) {
-      await openSession(next.rows[0].key);
+    if (query && !next.total) {
+      clearDetail();
+    } else if (options.jumpFirst && query && next.rows.length) {
+      const needle = query.toLowerCase();
+      const best = searchScope() !== "chat" && next.rows.find(row => row.title?.toLowerCase().includes(needle)) || next.rows[0];
+      await openSession(best.key);
+      $("rows").querySelector(".row.selected")?.scrollIntoView({block:"nearest"});
     } else if (needsDetail) {
       await refreshDetail(revision, ticket);
     } else if (detail && query !== detailSearchQuery) {
-      if (query && detail.more && next.rows.some(row => row.key === selected)) {
+      if (searchScope() !== "title" && query && detail.more && next.rows.some(row => row.key === selected)) {
         await openSession(selected, { jumpToSearch: false });
       } else {
         drawDetail({ jumpToSearch: false });
@@ -1426,7 +1450,7 @@ async function refreshDetail(revision, ticket) {
   const previous = detail;
   const length = previous.messages.length;
   const query = searchQuery();
-  const limit = query ? 0 : Math.max(MESSAGE_BATCH, length + (previous.more ? 0 : MESSAGE_BATCH));
+  const limit = searchScope() !== "title" && query ? 0 : Math.max(MESSAGE_BATCH, length + (previous.more ? 0 : MESSAGE_BATCH));
   const value = await request("detail", { key, limit }, listAbort.signal);
   if (ticket !== listing || detail !== previous || previous.messages.length !== length || query !== searchQuery()) return;
 
@@ -1475,12 +1499,12 @@ async function openSession(key, options = {}) {
   const currentRow = state.rows.find(item => item.key === key);
   const revision = currentRow?.revision;
   const cached = !options.force ? detailCache.get(key) : null;
-  if (cached && !(query && cached.data.more) && revision && cached.revision === revision) {
+  if (cached && !(searchScope() !== "title" && query && cached.data.more) && revision && cached.revision === revision) {
     cacheDetail(key, revision, cached.data);
     detail = { ...cached.data, messages: cached.data.messages.slice() };
     detailLoading = false;
     detailError = "";
-    drawDetail({ resetScroll: true, jumpToSearch: options.jumpToSearch !== false });
+    drawDetail({ resetScroll: true, match: options.lastHit ? Infinity : 0, jumpToSearch: options.jumpToSearch !== false });
     return;
   }
   detail = null;
@@ -1488,12 +1512,12 @@ async function openSession(key, options = {}) {
   detailError = "";
   drawDetail({ resetScroll: true });
   try {
-    const value = await request("detail", { key, limit: query ? 0 : MESSAGE_BATCH }, detailAbort.signal);
+    const value = await request("detail", { key, limit: searchScope() !== "title" && query ? 0 : MESSAGE_BATCH }, detailAbort.signal);
     if (ticket !== reading) return;
     cacheDetail(key, value.session.revision, value);
     detail = { ...value, messages: value.messages.slice() };
     detailLoading = false;
-    drawDetail({ jumpToSearch: options.jumpToSearch !== false });
+    drawDetail({ match: options.lastHit ? Infinity : 0, jumpToSearch: options.jumpToSearch !== false });
   } catch (error) {
     if (ticket !== reading) return;
     detail = null;
@@ -1522,7 +1546,7 @@ function inlineMarkdown(target, raw) {
     if (match.index > cursor) appendSearchText(target, value.slice(cursor, match.index));
     const token = match[0];
     if (match[1]) {
-      target.append(node("code", token.slice(1, -1), "inline-code"));
+      target.append(highlighted("code", token.slice(1, -1), "inline-code"));
     } else if (match[2]) {
       const label = match[3];
       const href = safeUrl(match[4]);
@@ -1867,15 +1891,15 @@ function contextLabel(text) {
 }
 
 function messageCard(message, messageIndex = -1) {
-  const previous = renderSearchContext;
-  renderSearchContext = messageIndex >= 0 && detailSearchOffsets[messageIndex] != null
-    ? { base: detailSearchOffsets[messageIndex], used: 0 }
-    : null;
-  const hasHits = detailSearchOffsets[messageIndex + 1] > detailSearchOffsets[messageIndex];
-  const card = buildMessageCard(message, hasHits);
-  renderSearchContext = previous;
-  card.dataset.messageIndex = String(messageIndex);
-  return card;
+  const hasHit = messageHasHit[messageIndex] === true;
+  renderingQuery = hasHit ? detailSearchQuery : "";
+  try {
+    const card = buildMessageCard(message, hasHit);
+    card.dataset.messageIndex = String(messageIndex);
+    return card;
+  } finally {
+    renderingQuery = "";
+  }
 }
 
 function isSubagentInjected(message) {
@@ -2043,7 +2067,7 @@ function drawDetail({ resetScroll = false, jumpToSearch = true, minimumShown = 0
   panel.replaceChildren();
   let searchTarget = null;
   detailSearchMatches = [];
-  detailSearchOffsets = [];
+  messageHasHit = [];
   detailSearchQuery = "";
   currentSearchMatch = 0;
   searchNavigator = null;
@@ -2057,10 +2081,16 @@ function drawDetail({ resetScroll = false, jumpToSearch = true, minimumShown = 0
     const collapsedBody = mark.closest(".message-body.is-collapsed");
     if (collapsedBody) collapsedBody.closest(".message")?.querySelector(".collapse-toggle")?.click();
     requestAnimationFrame(() => {
-      const panelRect = panel.getBoundingClientRect();
-      const targetRect = mark.getBoundingClientRect();
-      const offset = Math.max(90, panel.clientHeight * .28);
-      panel.scrollTop = Math.max(0, panel.scrollTop + targetRect.top - panelRect.top - offset);
+      if (!mark.isConnected || !mark.classList.contains("search-hit-current")) return;
+      if (mark.closest(".detail-sticky")) {
+        panel.scrollTop = 0;
+        mark.scrollIntoView({block:"nearest", inline:"center"});
+      } else {
+        mark.scrollIntoView({block:"center", inline:"center"});
+        const bottom = panel.querySelector(".detail-sticky")?.getBoundingClientRect().bottom;
+        if (bottom && mark.getBoundingClientRect().top < bottom)
+          panel.scrollTop -= bottom - mark.getBoundingClientRect().top + 16;
+      }
       if (detailSearchMatches.length) {
         setStatus(format("searchMatchLocated", {
           current: currentSearchMatch + 1,
@@ -2103,7 +2133,7 @@ function drawDetail({ resetScroll = false, jumpToSearch = true, minimumShown = 0
     const stickyId = node("span", session.id, "sticky-id mono");
     stickyId.title = session.id;
 
-    const titleNode = node("h2", session.title || session.id, "detail-title");
+    const titleNode = highlighted("h2", session.title || session.id, "detail-title");
 
     const metaLine = node("div", null, "detail-meta-line");
     const createdNode = node("span", format("createdOn", { time: shortStamp(session.created) }), "detail-meta-created");
@@ -2172,12 +2202,20 @@ function drawDetail({ resetScroll = false, jumpToSearch = true, minimumShown = 0
     sticky.append(heading, kicker, actions);
     content.append(sticky);
     const query = searchQuery();
-    const prepared = collectSearchMatches(detail.messages || [], query);
-    detailSearchMatches = prepared.matches;
-    detailSearchOffsets = prepared.offsets;
     detailSearchQuery = query;
-    currentSearchMatch = Math.min(match, Math.max(0, detailSearchMatches.length - 1));
-
+    detailScope = searchScope();
+    const needle = detailScope === "title" ? "" : query.toLowerCase();
+    const marks = [...titleNode.querySelectorAll("mark.search-hit")];
+    detailSearchMatches = marks.map(() => -1);
+    // Only count marks produced by the renderer, excluding hidden Markdown URLs.
+    // Beyond the initial batch, inspect only potential hits, without retaining their DOM.
+    if (needle) {
+      for (const [i, msg] of (detail.messages || []).entries()) {
+        if ((detailScope === "chat" && !chatMessage(msg)) || !visibleMessage(msg) || !String(msg.text ?? "").toLowerCase().includes(needle)) continue;
+        messageHasHit[i] = true;
+      }
+    }
+    let ensureRendered = () => {};
     if (!detail.messages?.length) {
       content.append(emptyState(
         session.transcript ? "messages" : "info",
@@ -2218,7 +2256,15 @@ function drawDetail({ resetScroll = false, jumpToSearch = true, minimumShown = 0
         const end = Math.min(shown + MESSAGE_BATCH, current.messages.length);
         const batch = document.createDocumentFragment();
         for (; shown < end; shown++) {
-          if (visibleMessage(current.messages[shown])) batch.append(messageCard(current.messages[shown], shown));
+          if (!visibleMessage(current.messages[shown])) continue;
+          const card = messageCard(current.messages[shown], shown);
+          if (needle && messageHasHit[shown]) {
+            for (const hit of card.querySelectorAll("mark.search-hit")) {
+              if (shown < MESSAGE_BATCH) detailSearchMatches.push(shown);
+              marks.push(hit);
+            }
+          }
+          batch.append(card);
         }
         messages.append(batch);
         more.hidden = shown >= current.messages.length && !current.more;
@@ -2231,32 +2277,33 @@ function drawDetail({ resetScroll = false, jumpToSearch = true, minimumShown = 0
           });
         }
       }
-      const firstMessage = Math.max(minimumShown - 1, detailSearchMatches[currentSearchMatch] ?? -1);
       appendMessages();
-      while (firstMessage >= shown && shown < current.messages.length) appendMessages();
-      searchNavigator = delta => {
-        const total = detailSearchMatches.length;
-        if (!total) return;
-        let target = currentSearchMatch + delta;
-        if (target < 0) target = total - 1;
-        else if (target >= total) target = 0;
-        const messageIndex = detailSearchMatches[target];
-        while (messageIndex >= shown && !more.hidden) appendMessages();
-        currentSearchMatch = target;
-        let mark = messages.querySelector(`mark.search-hit[data-search-match="${target}"]`);
-        if (!mark) {
-          const message = messages.querySelector(`.message[data-message-index="${messageIndex}"]`);
-          mark = message?.querySelector("mark.search-hit") || messages.querySelector("mark.search-hit");
-        }
-        if (mark) focusSearchMark(mark, true);
-        updateSearchNav();
+      for (let i = shown; i < messageHasHit.length; i++) {
+        if (!messageHasHit[i]) continue;
+        const count = messageCard(current.messages[i], i).querySelectorAll("mark.search-hit").length;
+        for (let n = 0; n < count; n++) detailSearchMatches.push(i);
+      }
+      ensureRendered = index => {
+        while (index >= shown && shown < current.messages.length) appendMessages();
       };
       if (!more.hidden) loadMoreMessages = fetchMore;
       content.append(more);
     }
     panel.append(content);
-    searchTarget = panel.querySelector(`mark.search-hit[data-search-match="${currentSearchMatch}"]`)
-      || panel.querySelector("mark.search-hit");
+    const total = detailSearchMatches.length;
+    currentSearchMatch = Math.min(match, Math.max(0, total - 1));
+    ensureRendered(Math.max(minimumShown - 1, detailSearchMatches[currentSearchMatch] ?? -1));
+    searchNavigator = delta => {
+      if (!query || detailScope !== searchScope() || query !== searchQuery()) return;
+      const next = currentSearchMatch + delta;
+      if ((next < 0 || next >= total) && state.total > 1) return adjacentResult(delta);
+      if (!total) return;
+      currentSearchMatch = (next + total) % total;
+      ensureRendered(detailSearchMatches[currentSearchMatch]);
+      focusSearchMark(marks[currentSearchMatch], true);
+      updateSearchNav();
+    };
+    searchTarget = marks[currentSearchMatch];
     if (searchTarget) focusSearchMark(searchTarget, jumpToSearch);
     updateSearchNav();
   }
@@ -2442,7 +2489,7 @@ $("filters").onsubmit = event => {
   event.preventDefault();
   clearTimeout($("query").timer);
   const query = searchQuery();
-  if (query && detail && detailSearchQuery === query && detailSearchMatches.length) {
+  if (query && detail && detailSearchQuery === query && searchNavigator) {
     searchNavigator?.(event.shiftKey ? -1 : 1);
     return;
   }
@@ -2518,12 +2565,28 @@ document.addEventListener("focusin", event => {
   if (picker && !$("agentMenu").hidden && !picker.contains(event.target)) closeAgentMenu(false);
   if (!$("sourceMenu").hidden && !$("sourceMenu").contains(event.target) && !$("sourceButton").contains(event.target)) closeSourceMenu();
 });
+$("searchScope").onchange = () => {
+  clearTimeout($("query").timer);
+  labelSearchScope();
+  $("query").focus();
+  if (!searchQuery() && !displayedQuery && !listAbort) return;
+  page = 0;
+  clearDetail();
+  void load(false, { jumpFirst: !isBatchSelectionActive() });
+};
+$("query").onkeydown = event => {
+  if (event.key === "Enter" && !event.isComposing && event.shiftKey && searchQuery() && detailSearchQuery === searchQuery()) {
+    event.preventDefault();
+    searchNavigator?.(-1);
+  }
+};
 $("query").oninput = () => {
+  updateSearchNav();
   clearTimeout($("query").timer);
   $("query").timer = setTimeout(() => {
     page = 0;
-    void load();
-  }, 320);
+    void load(false, { jumpFirst: !isBatchSelectionActive() });
+  }, searchScope() === "title" ? 120 : 250);
 };
 $("sortTime").onclick = () => {
   grouped = false;
@@ -2649,7 +2712,7 @@ function loadSourceAccounts(source) {
   if (cached && Date.now() - accountUpdated.get(source) < 60000) return Promise.resolve(cached);
   const login = sourceInfo.servers.find(item => item.id === source);
   if (login && sourceInfo.disconnected?.includes(source)) return Promise.resolve([]);
-  if (/\/bin\/reader-v(?:025|031)$/.test(login?.binary)) return Promise.resolve([{name:login.user}]);
+  if (/\/bin\/reader-v(?:025|031|032(?:-search)?)$/.test(login?.binary)) return Promise.resolve([{name:login.user}]);
   if (!source && !sourceInfo.multiUser) return Promise.resolve([sourceInfo.current]);
   if (sourceAccountRequests.has(source)) return sourceAccountRequests.get(source);
   sourceAccountErrors.delete(source);
@@ -3117,7 +3180,7 @@ async function addServer(existing) {
     switchingSource = false;
     invalidateAccounts(saved.id);
     await switchSource(saved.id, saved.user);
-    if (/\/bin\/reader-v(?:025|031)$/.test(saved.binary) && statusTone !== "error") setStatus(t("sshPrivate"), "success");
+    if (/\/bin\/reader-v(?:025|031|032(?:-search)?)$/.test(saved.binary) && statusTone !== "error") setStatus(t("sshPrivate"), "success");
   } catch (error) {
     switchingSource = false;
     renderSources();

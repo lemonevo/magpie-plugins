@@ -1,6 +1,6 @@
 {
   "name": "magpie-session-manager",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "description": "Local and remote session history for Magpie agents",
   "type": "module",
   "keywords": [
@@ -35,7 +35,7 @@
     "url": "git+https://github.com/lemonevo/magpie-plugins.git"
   },
   "dependencies": {
-    "magpie-session-manager-readers": "https://github.com/lemonevo/magpie-plugins/releases/download/v0.3.1/magpie-session-manager-readers-0.3.1.tgz"
+    "magpie-session-manager-readers": "https://github.com/lemonevo/magpie-plugins/releases/download/v0.3.2/magpie-session-manager-readers-0.3.2.tgz"
   },
   "files": [
     "session-manager/page",

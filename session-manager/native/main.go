@@ -58,17 +58,17 @@ var mainstreamAgentIDs = map[string]bool{
 }
 
 type input struct {
-	PermanentUsers                                           []string `json:"permanentUsers,omitempty"`
-	ChatOnly                                                 *bool    `json:"chatOnly,omitempty"`
-	Members                                                  []member `json:"members,omitempty"`
-	Agent, Query, Key, Op, Title, Format, Terminal, Language string
-	Source, Account                                          string
-	Server                                                   remoteServer
-	Keys                                                     []string
-	Page, Offset, Limit                                      int
-	Grouped, Refresh                                         bool
-	allowTrash, readOnly, viewer                             bool
-	sshPassword                                              string
+	PermanentUsers                                                        []string `json:"permanentUsers,omitempty"`
+	ChatOnly                                                              *bool    `json:"chatOnly,omitempty"`
+	Members                                                               []member `json:"members,omitempty"`
+	Agent, Query, SearchScope, Key, Op, Title, Format, Terminal, Language string
+	Source, Account                                                       string
+	Server                                                                remoteServer
+	Keys                                                                  []string
+	Page, Offset, Limit                                                   int
+	Grouped, Refresh                                                      bool
+	allowTrash, readOnly, viewer                                          bool
+	sshPassword                                                           string
 }
 
 type agentRow struct {
@@ -123,8 +123,8 @@ type summaryCacheEntry struct {
 }
 
 type searchResult struct {
-	revision, query string
-	found           bool
+	revision, query, scope string
+	found                  bool
 }
 
 type manager struct {
@@ -140,6 +140,7 @@ type manager struct {
 	titles            map[string]string
 	agentOverrides    map[string]string
 	trashable         map[string]bool
+	trashDirs         map[string]string
 	summaryCache      map[string]summaryCacheEntry
 	searchCache       map[string]searchResult
 	stateDir          string
@@ -148,7 +149,6 @@ type manager struct {
 }
 
 type managerView struct {
-	previewDirs       map[string]bool
 	allowTrash        bool
 	readOnly          bool
 	items             map[string]*sessions.Managed
@@ -157,6 +157,7 @@ type managerView struct {
 	titles            map[string]string
 	agentOverrides    map[string]string
 	trashable         map[string]bool
+	trashDirs         map[string]string
 }
 
 func keyOf(s sessions.Managed) string { return s.Agent + ":" + s.ID }
@@ -192,7 +193,7 @@ func (m *manager) snapshot() managerView {
 		agents:         m.agents,
 		titles:         m.titles,
 		agentOverrides: m.agentOverrides,
-		trashable:      m.trashable,
+		trashable:      m.trashable, trashDirs: m.trashDirs,
 	}
 }
 
@@ -237,10 +238,17 @@ func (m *manager) refreshOnce() {
 	counts := map[string]int{}
 	all := sessions.ManagerSessions()
 	nextItems := make(map[string]*sessions.Managed, len(all))
+	dirs := map[string]string{}
 	for i := range all {
 		item := &all[i]
 		if item.ID != "" && sessions.Reads(item.Agent) {
 			nextItems[keyOf(*item)] = item
+			if item.Deletable && filepath.Ext(item.Path) == ".jsonl" {
+				dir := filepath.Dir(item.Path)
+				if _, seen := dirs[dir]; !seen {
+					dirs[dir], _ = filepath.EvalSymlinks(dir)
+				}
+			}
 		}
 	}
 	byTime := make([]*sessions.Managed, 0, len(nextItems))
@@ -290,6 +298,7 @@ func (m *manager) refreshOnce() {
 	m.byTime, m.byProject = byTime, byProject
 	m.agents = nextAgents
 	m.trashable = nextTrashable
+	m.trashDirs = dirs
 	m.scanned = scanned
 	m.mu.Unlock()
 
@@ -313,11 +322,18 @@ func validTime(t time.Time) *time.Time {
 	return &t
 }
 
-func (m *manager) row(v managerView, s sessions.Managed, last string) row {
+func (v managerView) displayTitle(s sessions.Managed) string {
 	title := v.titles[keyOf(s)]
 	if title == "" {
 		title = s.Title
 	}
+	if title == "" {
+		return s.ID
+	}
+	return title
+}
+func (m *manager) row(v managerView, s sessions.Managed, last string) row {
+	title := v.displayTitle(s)
 	model := ""
 	if len(s.Models) > 0 {
 		model = s.Models[0].Model
@@ -341,7 +357,7 @@ func (v managerView) canTrash(s sessions.Managed) bool {
 	if v.readOnly && !v.allowTrash {
 		return false
 	}
-	if _, err := sessions.ManagerTrashPreview(s, v.previewDirs); err == nil {
+	if _, err := sessions.ManagerTrashFiles(s, v.trashDirs, false); err == nil {
 		return true
 	}
 	return v.trashable[keyOf(s)]
@@ -431,13 +447,18 @@ func (m *manager) summary(s sessions.Managed, revision string) string {
 	return text
 }
 
-func (m *manager) matches(ctx context.Context, v managerView, s sessions.Managed, q string) bool {
+func (m *manager) matches(ctx context.Context, v managerView, s sessions.Managed, q, scope string) bool {
 	if q == "" {
 		return true
 	}
-	for _, field := range []string{s.Title, s.Cwd, s.ID, v.titles[keyOf(s)]} {
-		if strings.Contains(strings.ToLower(field), q) {
-			return true
+	if scope == "title" {
+		return strings.Contains(strings.ToLower(v.displayTitle(s)), q)
+	}
+	if scope != "chat" {
+		for _, field := range []string{s.Title, s.Cwd, s.ID, v.titles[keyOf(s)]} {
+			if strings.Contains(strings.ToLower(field), q) {
+				return true
+			}
 		}
 	}
 	// Codex rollouts are standalone. Database and branch readers can depend
@@ -450,7 +471,7 @@ func (m *manager) matches(ctx context.Context, v managerView, s sessions.Managed
 			m.summaryMu.Lock()
 			cached, ok := m.searchCache[key]
 			m.summaryMu.Unlock()
-			if ok && cached.revision == revision && (cached.query == q || !cached.found && strings.Contains(q, cached.query)) {
+			if ok && cached.scope == scope && cached.revision == revision && (cached.query == q || !cached.found && strings.Contains(q, cached.query)) {
 				return cached.found
 			}
 		}
@@ -460,6 +481,9 @@ func (m *manager) matches(ctx context.Context, v managerView, s sessions.Managed
 		if ctx.Err() != nil {
 			return false
 		}
+		if scope == "chat" && ((p.Role != "user" && p.Role != "assistant") || (p.Kind != "" && p.Kind != "text")) {
+			return true
+		}
 		found = strings.Contains(p.Text, q) || strings.Contains(strings.ToLower(p.Text), q)
 		return !found
 	})
@@ -468,7 +492,7 @@ func (m *manager) matches(ctx context.Context, v managerView, s sessions.Managed
 		if m.searchCache == nil {
 			m.searchCache = make(map[string]searchResult)
 		}
-		m.searchCache[key] = searchResult{revision: revision, query: q, found: found}
+		m.searchCache[key] = searchResult{scope: scope, revision: revision, query: q, found: found}
 		m.summaryMu.Unlock()
 	}
 	return found
@@ -479,7 +503,7 @@ func (m *manager) list(in input, r *http.Request) any {
 	v := m.snapshot()
 	v.readOnly = v.readOnly || in.readOnly
 	v.allowTrash = in.allowTrash
-	v.previewDirs = make(map[string]bool)
+
 	query := strings.ToLower(in.Query)
 	matches := v.byTime
 	if in.Grouped {
@@ -492,7 +516,7 @@ func (m *manager) list(in input, r *http.Request) any {
 			if ctx.Err() != nil {
 				break
 			}
-			if (in.Agent == "" || in.Agent == v.displayedAgent(*s)) && m.matches(ctx, v, *s, query) {
+			if (in.Agent == "" || in.Agent == v.displayedAgent(*s)) && m.matches(ctx, v, *s, query, in.SearchScope) {
 				filtered = append(filtered, s)
 			}
 		}
@@ -785,7 +809,7 @@ func (m *manager) moveToTrash(keys []string, permanent bool) error {
 			zcode = append(zcode, s)
 			continue
 		}
-		files, err := sessions.ManagerTrashFiles(s)
+		files, err := sessions.ManagerTrashFiles(s, v.trashDirs, true)
 		if err != nil {
 			return err
 		}
@@ -819,7 +843,8 @@ func (m *manager) moveToTrash(keys []string, permanent bool) error {
 	for i, path := range paths {
 		old := seen[path]
 		current, err := os.Lstat(path)
-		if err != nil || !os.SameFile(old, current) || old.Size() != current.Size() || !old.ModTime().Equal(current.ModTime()) {
+		resolved, resolveErr := filepath.EvalSymlinks(path)
+		if err != nil || resolveErr != nil || resolved != path || !os.SameFile(old, current) || old.Size() != current.Size() || !old.ModTime().Equal(current.ModTime()) {
 			m.refresh()
 			return fmt.Errorf("会话文件已变化，已处理 %d/%d 项", i, len(paths))
 		}

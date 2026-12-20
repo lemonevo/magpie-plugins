@@ -59,6 +59,11 @@
     </div>
     <div class="search-field">
       <svg class="icon"><use href="#i-search"></use></svg>
+      <select id="searchScope" class="search-scope" aria-label="Search in">
+        <option value="title">标题</option>
+        <option value="chat">对话内容</option>
+        <option value="all">全部</option>
+      </select>
       <input type="search" id="query" autocomplete="off" spellcheck="false">
       <div id="searchNav" class="search-nav" hidden>
         <span id="searchPosition" class="search-position"></span>
