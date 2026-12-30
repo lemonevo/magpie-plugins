@@ -594,7 +594,11 @@ func (s *serviceController) handler(address string, local, readOnly bool) http.H
 					in.viewer = !local
 					// A request authorized before the first password is saved may
 					// finish only with the privileges of the original local view.
-					if !local && r.URL.Path == "/api/preferences" && (in.Terminal != "" || in.Language != "" || in.ChatOnly != nil) {
+					if in.Op == "nativeTitle" {
+						// Only the organizer may dispatch this internal reader action
+						// after applying the user's sync and backup preferences.
+						err = errors.New("use the title organizer")
+					} else if !local && r.URL.Path == "/api/preferences" && (in.Terminal != "" || in.Language != "" || in.ChatOnly != nil) {
 						err = errors.New("preferences can only be saved locally")
 					} else if !protected && (in.Source != "" || (in.Account != "" && in.Account != s.sources.current.Name) || r.URL.Path == "/api/servers") {
 						err = errors.New("access password required")
@@ -660,7 +664,7 @@ func (s *serviceController) handler(address string, local, readOnly bool) http.H
 			s.mu.RUnlock()
 			view := strings.ReplaceAll(s.view, "__DEVICE_LOGIN__", strconv.FormatBool(trusted))
 			_, _ = io.WriteString(w, strings.ReplaceAll(strings.ReplaceAll(view, "__SESSION_TOKEN__", pageToken), "__LOCAL_PAGE__", strconv.FormatBool(local)))
-		case "/app.js", "/style.css":
+		case "/app.js", "/theme.js", "/translations.js", "/preview.js", "/markdown.js", "/style.css":
 			w.Header().Set("Cache-Control", "private, no-cache")
 			w.Header().Set("Access-Control-Allow-Origin", "*")
 			http.ServeFile(w, r, filepath.Join(s.pageDir, filepath.Base(r.URL.Path)))

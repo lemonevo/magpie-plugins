@@ -1,277 +1,14 @@
+import "./theme.js";
+import { words } from "./translations.js";
+import { cleanSummary, compactPreview, formatToolText } from "./preview.js";
+import { createMarkdown } from "./markdown.js";
+
 const $ = id => document.getElementById(id);
-
-// The launcher first loads Magpie's bridge, then hands the frame to this
-// local helper. Speaking the same tiny theme handshake keeps the page in the
-// host's current appearance: chosen accent, font, light/dark mode and wall.
-const connectMagpieTheme = (() => {
-  const root = document.documentElement;
-  const safeKey = /^[a-z0-9-]+$/i;
-  const safeValue = value => typeof value === "string" && value.length > 0 && value.length <= 512
-    && !/[;{}<>\\]|url\s*\(|expression\s*\(/i.test(value);
-  const paintTheme = theme => {
-    if (!theme || typeof theme !== "object") return;
-    const tokens = theme.tokens && typeof theme.tokens === "object" ? theme.tokens : {};
-    root.dataset.theme = theme.dark ? "dark" : "light";
-    root.style.colorScheme = theme.dark ? "dark" : "light only";
-    root.toggleAttribute("data-magpie-wall", !!theme.wall);
-    for (const [key, value] of Object.entries(tokens)) {
-      if (safeKey.test(key) && safeValue(value)) root.style.setProperty("--magpie-" + key, value);
-    }
-    root.dataset.magpieHost = "connected";
-  };
-  if (window.parent && window.parent !== window) {
-    const requestId = 1;
-    window.addEventListener("message", event => {
-      if (event.source !== window.parent) return;
-      const message = event.data;
-      if (!message || message.magpie !== 1) return;
-      if (message.event === "theme") {
-        paintTheme(message.data);
-      } else if (message.id === requestId && message.result) {
-        paintTheme(message.result);
-      }
-    });
-    try {
-      window.parent.postMessage({ magpie: 1, id: requestId, method: "hello" }, "*");
-    } catch {
-      // A direct browser preview has no host; the stylesheet's fallback
-      // light and dark tokens still apply.
-    }
-  }
-  return paintTheme;
-})();
-
-const words = {
-  title: ["Session Manager", "会话管理"],
-  terminal: ["Terminal", "终端"],
-  language: ["Language", "语言"],
-  summary: ["{sessions} sessions · {agents} agents", "{sessions} 条会话 · {agents} 个 Agent"],
-  search: ["Search", "搜索"],
-  previousMatch: ["Previous match", "上一个匹配"],
-  nextMatch: ["Next match", "下一个匹配"],
-  settings: ["Settings", "设置"],
-  autoHint: ["Check every 5 seconds while visible and when returning", "页面可见时每 5 秒检查一次，返回时立即检查"],
-  terminalHint: ["Used when resuming a session", "恢复会话时使用的终端"],
-  refresh: ["Refresh", "刷新"],
-  auto: ["Auto refresh", "自动刷新"],
-  bulk: ["Trash", "移到废纸篓"],
-  exportShort: ["Export", "导出"],
-  exportBatch: ["Export selected sessions", "批量导出会话"],
-  exportHint: ["{count} of {total} selected sessions have transcripts. Each will be saved as a separate file in a ZIP archive.", "已选 {total} 个会话，其中 {count} 个有对话记录。每个会话保存为独立文件，合并为一个 ZIP 压缩包。"],
-  exporting: ["Creating ZIP archive…", "正在打包会话…"],
-  exportPartial: ["Exported {count}, failed {failed}. See export-errors.txt", "已导出 {count} 个，失败 {failed} 个，详见包内 export-errors.txt"],
-  mixedTrash: ["Deselect protected sessions to move the rest to Trash", "请先取消选择受保护的会话，再移到废纸篓"],
-  selectedCount: ["{count} selected", "已选 {count} 项"],
-  dragHint: ["Drag across sessions to select · Shift-click for a range", "拖移多选 · 按住 Shift 点击可连续选择"],
-  sweepHint: ["Drag from a checked session to deselect · Esc to finish", "从已选会话开始拖移可取消选择 · Esc 退出多选"],
-  allUsers: ["All users", "全部用户"],
-  toggleUsers: ["Expand or collapse users", "展开或折叠用户"],
-  unavailableUsers: ["Unavailable accounts", "以下账号暂时不可用"],
-  donePicking: ["Done", "完成"],
-  advancedSSH: ["Advanced options", "高级选项"],
-  batchManage: ["Drag to select · Shift for a range", "拖移多选 · Shift 连选 · ⌘ 点选"],
-  finishBatch: ["Finish batch selection", "结束批量管理"],
-  previous: ["Previous page", "上一页"],
-  next: ["Next page", "下一页"],
-  all: ["All agents", "全部 Agent"],
-  agentMenu: ["Choose an agent", "选择 Agent"],
-  noSessions: ["No sessions", "无会话"],
-  group: ["By project", "按项目"],
-  time: ["By time", "按时间"],
-  placeholder: ["Search titles, paths, IDs and conversations", "搜索标题、目录、会话 ID 和完整对话"],
-  loading: ["Loading…", "正在读取…"],
-  empty: ["No matching sessions", "没有匹配的会话"],
-  withSessions: ["With sessions", "有会话"],
-  mainstream: ["Mainstream agents", "主流 Agent"],
-  showEmptyAgents: ["Show agents without sessions ({count})", "显示其他无会话 Agent ({count})"],
-  hideEmptyAgents: ["Hide agents without sessions", "收起无会话 Agent"],
-  emptyHint: ["Try another agent or change the search phrase.", "尝试切换 Agent 或修改搜索内容。"],
-  conversations: ["Conversations", "会话列表"],
-  sessionCount: ["{count} sessions", "{count} 个会话"],
-  localOnly: ["Session access uses the selected server and account", "会话来自所选服务器及用户"],
-  server: ["Server", "服务器"],
-  account: ["User", "用户"],
-  source: ["Session source", "会话来源"],
-  localShort: ["Local", "本机"],
-  serverManagement: ["Servers", "服务器管理"],
-  serverSetupHint: ["Set an access password in Access & permissions to add SSH servers.", "在「访问与权限」中设置访问密码后，即可添加 SSH 服务器。"],
-  accessSettings: ["Access & permissions", "访问与权限"],
-  passwordSet: ["Password configured", "已设置访问密码"],
-  passwordUnset: ["No access password", "尚未设置访问密码"],
-  changePassword: ["Change access password", "修改访问密码"],
-  repeatPassword: ["Confirm new password", "确认新访问密码"],
-  passwordMismatch: ["The passwords do not match.", "两次输入的访问密码不一致。"],
-  passwordChangeHint: ["Saving will sign out all sessions. Unlock with your new password.", "保存后所有登录都会失效，请使用新密码重新解锁。"],
-  newPassword: ["New access password", "新访问密码"],
-  passwordPlaceholder: ["Enter an access password", "请输入访问密码，1 个字符也可以"],
-  trustDevice: ["Skip password on this device", "本机免密进入"],
-  trustHint: ["Only enable on a private device. Anyone using this profile can manage sessions. The remote port still requires a password.", "仅在私人设备上开启。使用此配置的人可直接管理会话，远程访问端口仍需密码。"],
-  alias: ["Server alias (optional)", "服务器别名（可选）"],
-  clearPassword: ["Remove access password", "移除访问密码"],
-  passwordRequired: ["Set an access password before enabling multi-user or remote access.", "开启多用户或远程访问前，请先设置访问密码。"],
-  multiUserAccess: ["Read other local users", "读取本机其他用户"],
-  rootGranted: ["Administrator access available", "管理员权限已授权"],
-  rootNeeded: ["Administrator authorization required", "需要管理员授权"],
-  authorizeRoot: ["Authorize", "申请管理员权限"],
-  revokeRoot: ["Revoke authorization", "撤销授权"],
-  revokeHint: ["Turn off local user access and save before revoking.", "请先关闭本机多用户读取并保存，再撤销授权。"],
-  removePasswordHint: ["Disable sharing, revoke the plugin’s sudo rule and remove SSH servers first.", "移除密码前，请先关闭多用户和远程访问、撤销插件授权并移除 SSH 服务器。"],
-  authorizeHint: ["Save the password first. macOS installs a dedicated reader and a sudo rule that remains after switching this feature off.", "先保存访问密码，再申请系统授权。macOS 将安装专用读取器和免密 sudo 规则，关闭开关后系统授权仍保留。"],
-  linuxRootHint: ["Run the service as root or grant the displayed reader passwordless sudo access to --check-root and --as USER.", "请以 root 运行服务，或在系统中授权下方读取器免密 sudo 执行 --check-root 和 --as USER。"],
-  checkRoot: ["Check authorization", "检查权限"],
-  remoteNetwork: ["Network", "网络设置"],
-  remoteAccess: ["Remote browser access", "远程浏览器访问"],
-  remoteHost: ["Listen IP", "监听地址"],
-  remotePort: ["Port", "监听端口"],
-  remoteActive: ["Listening", "已开启"],
-  remoteInactive: ["Off", "未开启"],
-  remoteBindHint: ["0.0.0.0 listens on all interfaces. Connect using the server IP and port. Without HTTPS passwords and sessions travel in plaintext.", "0.0.0.0 监听所有网卡。请用服务器 IP 和端口访问。未配置 HTTPS 时，密码和会话会以明文传输。"],
-  tlsSettings: ["HTTPS certificate (optional)", "HTTPS 证书（可选）"],
-  tlsCert: ["Certificate path", "证书路径"],
-  tlsKey: ["Private key path", "私钥路径"],
-  environmentManaged: ["Managed by the server environment", "由服务端环境变量配置"],
-  accessLocalOnly: ["Change access settings from the local Magpie page.", "请在本机 Magpie 页面修改访问配置。"],
-  saveSettings: ["Save settings", "保存设置"],
-  settingsSaved: ["Settings saved", "设置已保存"],
-  readOnly: ["Read-only", "只读"],
-  localServer: ["Local server", "本机服务器"],
-  currentAccount: ["Current user", "当前用户"],
-  addServer: ["Add server", "添加服务器"],
-  removeServer: ["Remove server", "移除服务器"],
-  removeServerConfirm: ["Remove {server} from Session Manager?", "从会话管理中移除 {server}？"],
-  sshHost: ["SSH address", "SSH 地址"],
-  sshUser: ["SSH username", "SSH 用户名"],
-  sshPort: ["SSH port", "SSH 端口"],
-  sshBinary: ["Remote reader path", "远程读取器路径"],
-  sshAuth: ["Sign-in method", "登录方式"],
-  sshPassword: ["SSH login password", "SSH 登录密码"],
-  sshKeyMode: ["Key / Agent", "密钥 / Agent"],
-  sshPasswordMode: ["Password", "手动输入密码"],
-  sshRemember: ["Remember password", "记住密码"],
-  sshForget: ["Forget saved password", "忘记已保存的密码"],
-  sshForgotten: ["Saved password forgotten. The current connection is still active.", "已忘记保存的密码，当前连接不受影响。"],
-  sshSavedPassword: ["Leave blank to reuse the saved password", "留空使用已保存的密码"],
-  sshPasswordHint: ["Re-enter the server password after disconnecting or restarting.", "断线或重启后需重新输入服务器密码。"],
-  sshRememberHint: ["Encrypted using the plugin access password. Use a strong access password.", "用插件访问密码加密保存，重连时自动使用。建议设置较强的访问密码。"],
-  readerOld: ["Read-only reader. Update the remote reader and reconnect in server settings.", "当前读取器只支持查看。请更新远程读取器，然后在服务器管理中重新连接。"],
-  sshPrivate: ["User reader installed. Only the SSH login account is available.", "使用用户目录中的读取器，仅可管理当前 SSH 账号。"],
-  sshReconnect: ["Reconnect", "重新连接"],
-  sshOffline: ["Reconnect from the local Magpie page.", "请在本机 Magpie 中重新连接。"],
-  sshEdit: ["Edit SSH connection", "编辑 SSH 连接"],
-  sshHostCheck: ["Verify the server’s fingerprint independently before entering it below.", "请通过可信渠道核实服务器的 SHA256 主机指纹后再填写。"],
-  sshIdentity: ["SSH private key path (optional)", "SSH 私钥路径（可选）"],
-  sshFingerprint: ["Verified host fingerprint (optional)", "已核实的主机指纹（可选）"],
-  sshConnect: ["Connect", "连接"],
-  sshDenied: ["SSH authentication failed. Check the username, password or key and whether the server accepts this login method. The plugin password only unlocks Session Manager.", "SSH 认证失败。请检查用户名、密码或密钥，并确认服务器允许该账号使用所选方式登录。插件访问密码仅用于解锁会话管理。"],
-  accessPassword: ["Access password", "访问密码"],
-  unlock: ["Unlock Session Manager", "解锁会话管理"],
-  signIn: ["Unlock", "解锁"],
-  invalidPassword: ["Invalid password", "密码错误"],
-  sshHelp: ["Verify the host fingerprint for new servers. Without a system reader, a regular account installs its own reader in its home directory.", "首次连接请核实主机指纹。没有系统读取器时，普通账号会自动安装到自己的家目录，无需 sudo。"],
-  selectTitle: ["Choose a session", "选择一个会话"],
-  select: ["Select a session to read its full conversation.", "选择左侧会话以查看完整聊天记录。"],
-  unknown: ["Unknown project", "未知项目"],
-  unavailable: ["Unavailable", "不可用"],
-  detected: ["Detected", "已检测到"],
-  undetected: ["Not detected", "未检测到"],
-  readingOff: ["History access off", "历史读取已关闭"],
-  unsupported: ["No history reader", "无历史读取器"],
-  resume: ["Resume", "恢复"],
-  resumeUnavailable: ["This session has no available resume command", "此会话没有可用的恢复命令"],
-  copyCommand: ["Copy command", "复制恢复命令"],
-  copyId: ["Copy ID", "复制 ID"],
-  reveal: ["Open folder", "打开目录"],
-  revealUnavailable: ["The source folder is unavailable", "无法打开来源目录"],
-  trash: ["Move to Trash", "移到废纸篓"],
-  trashUnavailable: ["This session cannot be moved safely", "此会话无法安全移入废纸篓"],
-  clearProject: ["Clear", "清空"],
-  clearProjectTitle: ["Clear project: {project}", "清空项目：{project}"],
-  clearProjectHint: ["Move {count} deletable session(s) to the Trash; protected records stay", "将 {count} 条可删除会话移到废纸篓；受保护记录会保留"],
-  clearProjectProtected: ["No session in this project can be moved to the Trash safely", "该项目没有可安全移到废纸篓的独立会话"],
-  selectAll: ["Select all", "全选"],
-  unselectAll: ["Deselect all", "取消全选"],
-  selectProject: ["Select {count} deletable session(s) in this project", "选择该项目中 {count} 条可删除会话"],
-  unselectProject: ["Deselect {count} session(s) in this project", "取消选择该项目中的 {count} 条会话"],
-  clearProjectConfirm: ["Move {count} deletable session(s) in project “{project}” to the macOS Trash? You can restore them later from Trash.", "将项目“{project}”中的 {count} 条可删除会话移到 macOS 废纸篓？之后可从废纸篓恢复。"],
-  clearProjectKeep: [" {count} protected session(s) in this project will be kept.", "该项目中另有 {count} 条受保护的会话将保留。"],
-  clearProjectSuccess: ["Moved {count} session(s) from {project} to the Trash", "已将项目 {project} 中的 {count} 条会话移到废纸篓"],
-  rename: ["Rename session", "重命名会话"],
-  renameUnavailable: ["This session cannot be renamed", "此会话无法重命名"],
-  name: ["Session title", "会话标题"],
-  deleteSessions: ["Delete {count} selected session(s)?", "删除选中的 {count} 条会话？"],
-  deleteProjectSessions: ["Delete {count} session(s) in “{project}”?", "删除项目“{project}”中的 {count} 条会话？"],
-  zcodeBackup: ["A full ZCode database backup goes to the Trash before selected ZCode sessions and their child sessions are deleted. Individual sessions cannot be restored directly from Trash.", "插件会先将 ZCode 整库备份移入废纸篓，再删除所选 ZCode 会话及其子会话。无法从废纸篓直接恢复单条会话。"],
-  otherFiles: [" Other session files go to the Trash.", "其他会话文件会移入废纸篓。"],
-  zcodeDeleted: ["Sessions deleted. ZCode database backup saved in Trash.", "已删除会话，ZCode 整库备份已移入废纸篓。"],
-  deleteAction: ["Delete", "删除"],
-  confirmTrashCount: ["Move {count} selected session(s) to the macOS Trash? You can restore them later from Trash.", "将所选的 {count} 个会话移到 macOS 废纸篓？之后可从废纸篓恢复。"],
-  permanentConfirm: ["Permanently delete {count} session(s)?", "永久删除 {count} 个会话？"],
-  permanentAction: ["Delete permanently", "永久删除"],
-  permanentWarning: ["{users} has no trash command. {count} session(s) will be deleted with rm and cannot be restored from Trash.", "{users} 没有 trash 命令。将使用 rm 永久删除 {count} 个会话，无法从废纸篓恢复。"],
-  permanentDone: ["Permanently deleted {count} session(s)", "已永久删除 {count} 个会话"],
-  trashSuccess: ["Moved {count} session(s) to the Trash", "已将 {count} 个会话移到废纸篓"],
-  done: ["Done", "已完成"],
-  createdOn: ["Created {time}", "创建于 {time}"],
-  cwd: ["Working directory", "工作目录"],
-  bookmark: ["Select for deletion", "选择以删除"],
-  messagesEmpty: ["No conversation messages found.", "未找到对话消息。"],
-  messagesEmptyHint: ["This session has no stored messages.", "此会话没有可显示的消息。"],
-  noTranscript: ["This session has no available transcript reader.", "此会话没有可用的记录读取器。"],
-  noTranscriptHint: ["Magpie has no transcript reader for this session format.", "当前 Magpie 版本没有此会话格式的转录读取器。"],
-  loadFailed: ["Could not load this conversation", "无法加载此会话"],
-  retry: ["Try again", "重试"],
-  cancel: ["Cancel", "取消"],
-  accept: ["Continue", "继续"],
-  more: ["Show more messages", "显示更多消息"],
-  loadedMore: ["Showing {shown} messages", "已显示 {shown} 条消息"],
-  searchMatchLocated: ["Match {current} of {total}", "第 {current} / {total} 个匹配"],
-  exportJson: ["Export JSON", "导出 JSON"],
-  exportMarkdown: ["Export Markdown", "导出 Markdown"],
-  exportUnavailable: ["This session has no transcript available to export", "此会话没有可导出的聊天记录"],
-  expand: ["Show full message", "展开全文"],
-  collapse: ["Collapse message", "收起"],
-  copy: ["Copy", "复制"],
-  copied: ["Copied", "已复制"],
-  copyFailed: ["Clipboard unavailable", "剪贴板不可用"],
-  code: ["Code", "代码"],
-  role_user: ["User", "用户"],
-  role_assistant: ["Assistant", "助手"],
-  role_tool: ["Tool", "工具"],
-  role_context: ["Context", "上下文"],
-  role_system: ["System", "系统"],
-  kind_thinking: ["Thinking", "思考"],
-  kind_tool_use: ["Tool call", "工具调用"],
-  kind_tool_result: ["Tool result", "工具结果"],
-  contextInstructions: ["Context instructions", "上下文指令"],
-  clickToExpand: ["Click to expand", "点击展开"],
-  clickToCollapse: ["Click to collapse", "点击收起"],
-  systemPrompt: ["System prompt", "系统提示词"],
-  chatOnly: ["Chat only", "仅看对话"],
-  pickMessage: ["Select message", "选择消息"],
-  copyMessage: ["Copy message", "复制这条消息"],
-  copyPicked: ["Copy selected ({count})", "复制已选（{count}）"],
-  selectedMessages: ["Selected messages ({count})", "已选消息（{count}）"],
-  exportChat: ["Chat only", "仅对话"],
-  exportFull: ["Full record", "完整记录"],
-  chatExportHint: ["Chat includes only user and assistant text. Full records may include system prompts, reasoning and tool outputs.", "仅对话只包含用户和助手的正文。完整记录可能包含系统提示词、思考和工具输出。"],
-  preparingChat: ["Preparing conversation…", "正在读取完整对话…"],
-  chatOnlyHint: ["Show only user and assistant text. Choose export scope separately.", "每轮默认显示最后一条回复，中间回复可展开。导出时可单独选择范围"],
-  noChat: ["No dialogue in this session. Turn off Chat only to view all events.", "没有可显示的对话，关闭「仅看对话」可查看完整记录。"],
-  claude_snapshot: ["Claude Code snapshot", "Claude Code 指令快照"],
-  claude_system: ["Claude Code system message", "Claude Code 系统消息"],
-  codex_base: ["Codex base instructions", "Codex 基础指令"],
-  zcode_env: ["ZCode initial environment", "ZCode 初始环境"],
-  runtimeReminder: ["Runtime reminder", "运行时提醒"],
-  piContext: ["Pi context", "Pi 上下文"],
-  conversationSummary: ["Conversation summary", "会话压缩摘要"],
-  agentTypesContext: ["Available agent types", "可用 Agent 类型"],
-  todoWriteContext: ["TodoWrite reminder", "TodoWrite 提醒"],
-  taskNotificationContext: ["Task notification", "任务通知"],
-  environmentContext: ["Environment context", "环境上下文"]
-};
 
 let language = navigator.language.startsWith("zh") ? "zh" : "en";
 const t = name => words[name]?.[language === "zh" ? 1 : 0] ?? name;
+const { renderMarkdown, copyText } = createMarkdown({ node, t, icon, setStatus, appendSearchText, highlighted });
+
 function localDevice() {
   if (document.querySelector('meta[name="local-page"]').content !== "true") return "";
   const key = "magpie.session-manager.device";
@@ -329,6 +66,7 @@ let selectedSource = "";
 let selectedGroup = null;
 let selectedAccount = "";
 let sourceInfo = { current: { name: "" }, servers: [], canAddServer: false, multiUser: false };
+const privateReaderPattern = /\/bin\/reader-v(?:025|031|032(?:-search)?|033(?:-fts|-org|-title)?|034)$/;
 const sourceAccountCache = new Map();
 const sourceAccountRequests = new Map();
 const sourceAccountErrors = new Map();
@@ -364,38 +102,6 @@ function node(type, value, cls) {
   if (value != null) el.textContent = value;
   if (cls) el.className = cls;
   return el;
-}
-
-function cleanSummary(value) {
-  const entities = { nbsp: " ", amp: "&", lt: "<", gt: ">", quot: "\"" };
-  let text = String(value ?? "");
-  const trimmed = text.trim();
-  if (trimmed.startsWith("{") || trimmed.startsWith("[")) {
-    try {
-      const extracted = previewFromValue(JSON.parse(trimmed));
-      if (extracted) text = extracted;
-    } catch {
-      // Not JSON: keep the original summary.
-    }
-  }
-  return text
-    .replace(/::[a-z0-9_-]+\{[^}]*\}/gi, " ")
-    .replace(/::[a-z0-9_-]+\{.*$/gi, " ")
-    .replace(/```[^\n]*\n?/g, "")
-    .replace(/!\[([^\]]*)\]\([^)]+\)/g, "$1")
-    .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
-    .replace(/`([^`]+)`/g, "$1")
-    .replace(/<\/?[a-z][^>]*>/gi, " ")
-    .replace(/^\s{0,3}(?:#{1,6}|>|[-+*]|\d+[.)])\s+/gm, "")
-    .replace(/(^|\s)#{1,6}(?=\s|$)/g, "$1")
-    .replace(/(\*\*|__)(.*?)\1/g, "$2")
-    .replace(/~~(.*?)~~/g, "$1")
-    .replace(/\|?\s*:?-{3,}:?\s*(?=\|)/g, "")
-    .replace(/\|/g, " ")
-    .replace(/&(nbsp|amp|lt|gt|quot);/gi, (_, name) => entities[name.toLowerCase()])
-    .replace(/[*_~`]/g, "")
-    .replace(/\s+/g, " ")
-    .trim();
 }
 
 function icon(name, cls = "") {
@@ -801,7 +507,7 @@ async function editTitle(session){
   }catch(e){setStatus(e.message,"error");}
 }
 
-let jobReport, jobTimer, jobDialog;
+let jobReport, jobTimer, jobDialog, jobTicket = 0;
 const jobButton = button("", showJob, true, "", "btn-ghost title-job");
 jobButton.hidden = true;
 tools.after(jobButton);
@@ -886,14 +592,18 @@ function renderJob(){
 }
 
 async function watchTitles(initial){
+  const ticket = ++jobTicket;
   clearTimeout(jobTimer);
   try{
     const j=initial || await request("organize",{op:"titleStatus"});
-    if (!j.ID) return;
+    if (ticket !== jobTicket || !j.ID) return;
     try{if(!j.Running && localStorage.getItem("dismissedTitleJob")===String(j.ID))return;}catch{}
     const previous=jobReport;
     jobReport=j;
-    renderJob();
+    // A running job only appends failures and increments counters.
+    if (!previous || previous.ID !== j.ID || previous.Running !== j.Running ||
+        previous.Saved !== j.Saved || previous.Skipped !== j.Skipped ||
+        previous.Failures?.length !== j.Failures?.length) renderJob();
     if(j.Running) jobTimer=setTimeout(()=>watchTitles(),1500);
     else if(previous?.Running){
       detailCache.clear();
@@ -909,6 +619,7 @@ async function watchTitles(initial){
       setStatus(jobButton.textContent.slice(0,-3),j.Failures?.length?"error":"success");
     }
   }catch(error){
+    if(ticket !== jobTicket) return;
     if(jobReport?.Running)jobTimer=setTimeout(()=>watchTitles(),5000);
     setStatus(error.message,"error");
   }
@@ -1603,6 +1314,7 @@ function sessionRow(session) {
 // Only visible rows and a small buffer need transcript previews.
 const visiblePreviews = new Set();
 let previewBusy = false;
+let previewAbort;
 let previewTimer;
 const previewObserver = new IntersectionObserver(entries => {
   for (const entry of entries) {
@@ -1627,8 +1339,9 @@ async function fillPreviews() {
     visiblePreviews.delete(el);
   }
   previewBusy = true;
+  previewAbort = new AbortController();
   try {
-    const result = await request("list", {op:"previews", keys:targets.map(el => el.dataset.key)});
+    const result = await request("list", {op:"previews", keys:targets.map(el => el.dataset.key)}, previewAbort.signal);
     if (state !== current) return;
     for (const item of result.rows || []) {
       const session = current.rows.find(row => row.key === item.key);
@@ -1644,6 +1357,7 @@ async function fillPreviews() {
       summary.classList.remove("pending-preview");
       summary.title = summary.textContent = text;
     }
+    previewAbort = null;
     previewBusy = false;
     schedulePreviews();
   }
@@ -2017,353 +1731,12 @@ async function openSession(key, options = {}) {
   }
 }
 
-function safeUrl(value) {
-  try {
-    const url = new URL(value);
-    if (url.protocol === "http:" || url.protocol === "https:" || url.protocol === "mailto:") return url.href;
-  } catch {
-    // Relative and malformed links stay plain text.
-  }
-  return null;
-}
-
-function inlineMarkdown(target, raw) {
-  const pattern = /(`[^`\n]+`)|(\[([^\]\n]+)\]\(([^)\n]+)\))|(\*\*[^*\n]+\*\*)|(~~[^~\n]+~~)|(\*[^*\s][^*\n]*?\*)/g;
-  const value = String(raw ?? "");
-  let cursor = 0;
-  let match;
-  while ((match = pattern.exec(value))) {
-    if (match.index > cursor) appendSearchText(target, value.slice(cursor, match.index));
-    const token = match[0];
-    if (match[1]) {
-      target.append(highlighted("code", token.slice(1, -1), "inline-code"));
-    } else if (match[2]) {
-      const label = match[3];
-      const href = safeUrl(match[4]);
-      if (href) {
-        const anchor = node("a");
-        anchor.href = href;
-        anchor.target = "_blank";
-        anchor.rel = "noopener noreferrer";
-        inlineMarkdown(anchor, label);
-        target.append(anchor);
-      } else {
-        appendSearchText(target, token);
-      }
-    } else if (match[5]) {
-      const strong = node("strong");
-      inlineMarkdown(strong, token.slice(2, -2));
-      target.append(strong);
-    } else if (match[6]) {
-      const strike = node("del");
-      inlineMarkdown(strike, token.slice(2, -2));
-      target.append(strike);
-    } else if (match[7]) {
-      const em = node("em");
-      inlineMarkdown(em, token.slice(1, -1));
-      target.append(em);
-    }
-    cursor = pattern.lastIndex;
-  }
-  if (cursor < value.length) appendSearchText(target, value.slice(cursor));
-}
-
-async function copyText(value) {
-  try {
-    if (navigator.clipboard?.writeText) {
-      await navigator.clipboard.writeText(value);
-      return true;
-    }
-  } catch {
-    // Fall back to a temporary selection when the async clipboard is unavailable.
-  }
-  const proxy = node("textarea", null, "clipboard-proxy");
-  proxy.value = value;
-  proxy.setAttribute("readonly", "");
-  document.body.append(proxy);
-  proxy.select();
-  let ok = false;
-  try {
-    ok = document.execCommand("copy");
-  } catch {
-    ok = false;
-  }
-  proxy.remove();
-  return ok;
-}
-
-function appendCodeBlock(target, languageName, codeText) {
-  const wrap = node("div", null, "code-block");
-  const head = node("div", null, "code-head");
-  head.append(node("span", languageName || t("code"), "code-lang"));
-  const copy = node("button", null, "code-copy");
-  copy.type = "button";
-  const copyLabel = node("span", t("copy"));
-  copyLabel.setAttribute("aria-live", "polite");
-  copy.append(icon("copy"), copyLabel);
-  let feedbackTimer;
-  copy.onclick = async () => {
-    const ok = await copyText(codeText);
-    copyLabel.textContent = ok ? t("copied") : t("copyFailed");
-    if (!ok) setStatus(t("copyFailed"), "error");
-    clearTimeout(feedbackTimer);
-    copy.classList.toggle("copied", ok);
-    feedbackTimer = setTimeout(() => {
-      copy.classList.remove("copied");
-      if (copy.isConnected) copyLabel.textContent = t("copy");
-    }, 1400);
-  };
-  head.append(copy);
-  const pre = node("pre");
-  const code = node("code");
-  appendSearchText(code, codeText);
-  pre.append(code);
-  wrap.append(head, pre);
-  target.append(wrap);
-}
-
-function splitTableRow(line) {
-  const trimmed = line.trim().replace(/^\|/, "").replace(/\|$/, "");
-  const cells = [];
-  let current = "";
-  let inCode = false;
-  for (let i = 0; i < trimmed.length; i++) {
-    const char = trimmed[i];
-    if (char === "\\" && trimmed[i + 1] === "|" && !inCode) {
-      current += "|";
-      i++;
-      continue;
-    }
-    if (char === "`") inCode = !inCode;
-    if (char === "|" && !inCode) {
-      cells.push(current.trim());
-      current = "";
-    } else {
-      current += char;
-    }
-  }
-  cells.push(current.trim());
-  return cells;
-}
-
-function isTableDelimiter(line) {
-  if (!String(line).includes("|")) return false;
-  const cells = splitTableRow(line);
-  return cells.length > 0 && cells.every(cell => /^:?-{3,}:?$/.test(cell.trim()));
-}
-
-function isTableStart(lines, index) {
-  return index + 1 < lines.length && lines[index].includes("|") && isTableDelimiter(lines[index + 1]);
-}
-
-function startsBlock(lines, index) {
-  const line = lines[index];
-  return /^\s*(`{3,}|~{3,})/.test(line)
-    || /^\s{0,3}#{1,6}\s+/.test(line)
-    || /^\s{0,3}([-*_])(?:\s*\1){2,}\s*$/.test(line)
-    || /^\s*>/.test(line)
-    || /^\s*[-*+]\s+/.test(line)
-    || /^\s*\d+[.)]\s+/.test(line)
-    || isTableStart(lines, index);
-}
-
-function appendTable(target, headerLine, delimiterLine, rows) {
-  const delimiterCells = splitTableRow(delimiterLine);
-  const headerCells = splitTableRow(headerLine);
-  const columnCount = delimiterCells.length;
-  const table = node("table", null, "md-table");
-  const thead = node("thead");
-  const headRow = node("tr");
-  for (let column = 0; column < columnCount; column++) {
-    const cell = node("th", null, delimiterCells[column].startsWith(":") && delimiterCells[column].endsWith(":")
-      ? "align-center"
-      : delimiterCells[column].endsWith(":") ? "align-right" : "");
-    inlineMarkdown(cell, headerCells[column] ?? "");
-    headRow.append(cell);
-  }
-  thead.append(headRow);
-  const tbody = node("tbody");
-  for (const rowLine of rows) {
-    const row = node("tr");
-    const cells = splitTableRow(rowLine);
-    for (let column = 0; column < columnCount; column++) {
-      const cell = node("td", null, delimiterCells[column].startsWith(":") && delimiterCells[column].endsWith(":")
-        ? "align-center"
-        : delimiterCells[column].endsWith(":") ? "align-right" : "");
-      inlineMarkdown(cell, cells[column] ?? "");
-      row.append(cell);
-    }
-    tbody.append(row);
-  }
-  table.append(thead, tbody);
-  target.append(table);
-}
-
-function renderMarkdown(target, raw) {
-  const lines = String(raw ?? "").replace(/\r\n?/g, "\n").split("\n");
-  let index = 0;
-  while (index < lines.length) {
-    const line = lines[index];
-    if (!line.trim()) {
-      index++;
-      continue;
-    }
-
-    const fence = line.match(/^\s*(`{3,}|~{3,})(.*)$/);
-    if (fence) {
-      const marker = fence[1];
-      const languageName = fence[2].trim().split(/\s+/)[0] || "";
-      const close = new RegExp("^\\s*" + marker[0] + "{" + marker.length + ",}\\s*$");
-      index++;
-      const codeLines = [];
-      while (index < lines.length && !close.test(lines[index])) {
-        codeLines.push(lines[index]);
-        index++;
-      }
-      if (index < lines.length) index++;
-      appendCodeBlock(target, languageName, codeLines.join("\n"));
-      continue;
-    }
-
-    if (isTableStart(lines, index)) {
-      const headerLine = lines[index];
-      const delimiterLine = lines[index + 1];
-      const rows = [];
-      index += 2;
-      while (index < lines.length && lines[index].trim() && lines[index].includes("|")) {
-        rows.push(lines[index]);
-        index++;
-      }
-      appendTable(target, headerLine, delimiterLine, rows);
-      continue;
-    }
-
-    const heading = line.match(/^\s{0,3}(#{1,6})\s+(.+?)\s*#*\s*$/);
-    if (heading) {
-      const level = Math.min(6, Math.max(3, heading[1].length + 2));
-      const el = node("h" + level);
-      inlineMarkdown(el, heading[2]);
-      target.append(el);
-      index++;
-      continue;
-    }
-
-    if (/^\s{0,3}([-*_])(?:\s*\1){2,}\s*$/.test(line)) {
-      target.append(node("hr"));
-      index++;
-      continue;
-    }
-
-    if (/^\s*>/.test(line)) {
-      const quoteLines = [];
-      while (index < lines.length && /^\s*>/.test(lines[index])) {
-        quoteLines.push(lines[index].replace(/^\s*>\s?/, ""));
-        index++;
-      }
-      const quote = node("blockquote");
-      inlineMarkdown(quote, quoteLines.join("\n"));
-      target.append(quote);
-      continue;
-    }
-
-    if (/^\s*[-*+]\s+/.test(line)) {
-      const list = node("ul");
-      while (index < lines.length && /^\s*[-*+]\s+/.test(lines[index])) {
-        const item = node("li");
-        inlineMarkdown(item, lines[index].replace(/^\s*[-*+]\s+/, ""));
-        list.append(item);
-        index++;
-      }
-      target.append(list);
-      continue;
-    }
-
-    if (/^\s*\d+[.)]\s+/.test(line)) {
-      const list = node("ol");
-      while (index < lines.length && /^\s*\d+[.)]\s+/.test(lines[index])) {
-        const item = node("li");
-        inlineMarkdown(item, lines[index].replace(/^\s*\d+[.)]\s+/, ""));
-        list.append(item);
-        index++;
-      }
-      target.append(list);
-      continue;
-    }
-
-    const paragraphLines = [];
-    while (index < lines.length && lines[index].trim() && !startsBlock(lines, index)) {
-      paragraphLines.push(lines[index]);
-      index++;
-    }
-    if (!paragraphLines.length) {
-      paragraphLines.push(line);
-      index++;
-    }
-    const paragraph = node("p");
-    inlineMarkdown(paragraph, paragraphLines.join("\n"));
-    target.append(paragraph);
-  }
-}
-
 function roleName(role) {
   return words["role_" + role] ? t("role_" + role) : role;
 }
 
 function kindName(kind) {
   return words["kind_" + kind] ? t("kind_" + kind) : kind;
-}
-
-function sampleText(value, limit = 120) {
-  const flat = String(value || "").replace(/\s+/g, " ").trim();
-  return flat.length > limit ? flat.slice(0, limit) + "…" : flat;
-}
-
-function previewFromValue(value, depth = 0) {
-  if (depth > 4 || value == null) return "";
-  if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") return String(value);
-  if (Array.isArray(value)) {
-    return value.map(entry => previewFromValue(entry, depth + 1)).filter(Boolean).join(" ");
-  }
-  if (typeof value === "object") {
-    const keys = ["command", "cmd", "query", "path", "file_path", "pattern", "description", "output", "stdout", "stderr", "text", "content", "message", "error", "result", "inputText", "outputText"];
-    for (const key of keys) {
-      if (value[key] != null && value[key] !== "") return previewFromValue(value[key], depth + 1);
-    }
-    return Object.entries(value)
-      .filter(([, entry]) => typeof entry === "string" || typeof entry === "number" || typeof entry === "boolean")
-      .map(([name, entry]) => `${name}: ${entry}`)
-      .join(" · ");
-  }
-  return "";
-}
-
-function compactPreview(message) {
-  const raw = String(message.text ?? "");
-  let value = raw;
-  const trimmed = raw.trim();
-  if (trimmed.length < 200000 && (trimmed.startsWith("{") || trimmed.startsWith("["))) {
-    try {
-      const parsed = JSON.parse(trimmed);
-      const extracted = previewFromValue(parsed);
-      if (extracted) value = extracted;
-    } catch {
-      value = raw;
-    }
-  }
-  return sampleText(cleanSummary(value.slice(0, 2048)), 96);
-}
-
-function formatToolText(value) {
-  const text = String(value ?? "");
-  const trimmed = text.trim();
-  if (trimmed.length < 200000 && (trimmed.startsWith("{") || trimmed.startsWith("["))) {
-    try {
-      return JSON.stringify(JSON.parse(trimmed), null, 2);
-    } catch {
-      return text;
-    }
-  }
-  return text;
 }
 
 function contextLabel(text) {
@@ -3495,7 +2868,7 @@ function loadSourceAccounts(source) {
   if (cached && Date.now() - accountUpdated.get(source) < 60000) return Promise.resolve(cached);
   const login = sourceInfo.servers.find(item => item.id === source);
   if (login && sourceInfo.disconnected?.includes(source)) return Promise.resolve([]);
-  if (/\/bin\/reader-v(?:025|031|032(?:-search)?|033(?:-fts|-org|-title)?)$/.test(login?.binary)) return Promise.resolve([{name:login.user}]);
+  if (privateReaderPattern.test(login?.binary)) return Promise.resolve([{name:login.user}]);
   if (!source && !sourceInfo.multiUser) return Promise.resolve([sourceInfo.current]);
   if (sourceAccountRequests.has(source)) return sourceAccountRequests.get(source);
   sourceAccountErrors.delete(source);
@@ -3714,6 +3087,7 @@ function updateSourceMode() {
 }
 
 function resetSourceView() {
+  previewAbort?.abort();
   listing++;
   listAbort?.abort();
   listAbort = null;
@@ -3965,7 +3339,7 @@ async function addServer(existing) {
     switchingSource = false;
     invalidateAccounts(saved.id);
     await switchSource(saved.id, saved.user);
-    if (/\/bin\/reader-v(?:025|031|032(?:-search)?|033(?:-fts|-org|-title)?)$/.test(saved.binary) && statusTone !== "error") setStatus(t("sshPrivate"), "success");
+    if (privateReaderPattern.test(saved.binary) && statusTone !== "error") setStatus(t("sshPrivate"), "success");
   } catch (error) {
     switchingSource = false;
     renderSources();
@@ -4240,7 +3614,9 @@ async function initialize() {
   }
   if (!token) await authenticate();
   const sources = request("sources", {}).catch(error => ({error}));
-  if(canOrganize)try{titlePrefs=await request("organize",{op:"titlePrefs"});}catch(e){setStatus(e.message,"error");}
+  const titleSettings = canOrganize
+    ? request("organize", {op:"titlePrefs"}).catch(error => { setStatus(error.message,"error"); })
+    : undefined;
   try {
     const preferences = await request("preferences", {});
     language = preferences.language === "en" || preferences.language === "zh" ? preferences.language : language;
@@ -4252,6 +3628,7 @@ async function initialize() {
   } catch (error) {
     setStatus(error.message, "error");
   }
+  titlePrefs = await titleSettings;
   $("lang").value = language;
   labels({ rerender: false });
   try {

@@ -20,8 +20,10 @@ mkdir "$dest/bin" "$dest/page" "$dest/page/icons"
 for name in package.json main.mjs host.hooks.mjs MAGPIE-LICENSE.txt; do
   cp "$src/$name" "$dest/"
 done
-cp "$src/page/"*.html "$src/page/"*.css "$src/page/"*.js "$dest/page/"
-cp "$src/page/icons/"* "$dest/page/icons/"
+for name in index.html view.html launch.css style.css launch.js app.js theme.js translations.js preview.js markdown.js; do
+  cp "$src/page/$name" "$dest/page/"
+done
+cp "$src/page/icons/"*.png "$src/page/icons/"*.svg "$src/page/icons/manifest.js" "$src/page/icons/manifest.json" "$dest/page/icons/"
 for target in darwin-arm64 darwin-amd64 linux-arm64 linux-amd64; do
   name=session-manager-$target
   if [ "$target" = "$platform" ]; then

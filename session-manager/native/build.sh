@@ -83,7 +83,7 @@ PY_CONTENT
 cp "$native_dir/minimax.go" "$source_dir/internal/sessions/session_manager_minimax.go"
 cp "$native_dir/adapters.go" "$source_dir/internal/sessions/session_manager_adapters.go"
 cp "$native_dir/context.go" "$source_dir/internal/sessions/session_manager_context.go"
-for name in native_title organizer search group batch main remember password_ssh sources authorization service zcode_trash; do
+for name in reader_test native_title organizer search group batch main remember password_ssh sources authorization service zcode_trash; do
   cp "$native_dir/$name.go" "$source_dir/cmd/session-manager/$name.go"
 done
 cp "$native_dir/sessions.go" "$source_dir/internal/sessions/session_manager.go"
@@ -120,6 +120,9 @@ func main() {
 }
 GO_ICONLIST
 cd "$source_dir"
+# Keep the reader's patched dependency graph separate from Magpie's module.
+cp "$native_dir/reader.mod" session-reader.mod
+cp "$native_dir/reader.sum" session-reader.sum
 if [ "${2:-}" != "--binary-only" ]; then
 python3 - "$source_dir/internal/gui/assets/icons" "$native_dir/../page/icons" "$source_dir" "$native_dir/main.go" <<'PY_ICONS'
 import json
@@ -140,7 +143,7 @@ run_env = os.environ | {"CGO_ENABLED": "0"}
 run_env.pop("GOOS", None)
 run_env.pop("GOARCH", None)
 registry_run = subprocess.run(
-    ["go", "run", "./cmd/session-manager-iconlist"],
+    ["go", "run", "-modfile=session-reader.mod", "-mod=readonly", "./cmd/session-manager-iconlist"],
     cwd=source_root,
     env=run_env,
     capture_output=True,
@@ -220,7 +223,7 @@ fi
 build_binary() {
   target_os=$1
   target_arch=$2
-  CGO_ENABLED=0 GOOS="$target_os" GOARCH="$target_arch" go build -trimpath -buildvcs=false -ldflags="-s -w" -o "$native_dir/../bin/session-manager-$target_os-$target_arch" ./cmd/session-manager
+  CGO_ENABLED=0 GOOS="$target_os" GOARCH="$target_arch" go build -modfile=session-reader.mod -mod=readonly -trimpath -buildvcs=false -ldflags="-s -w" -o "$native_dir/../bin/session-manager-$target_os-$target_arch" ./cmd/session-manager
   if [ "$target_os" = "$(go env GOHOSTOS)" ] && [ "$target_arch" = "$(go env GOHOSTARCH)" ]; then
     alias_path="$native_dir/../bin/session-manager"
     if [ "$(readlink "$alias_path" || true)" != "session-manager-$target_os-$target_arch" ] && { [ -e "$alias_path" ] || [ -L "$alias_path" ]; }; then

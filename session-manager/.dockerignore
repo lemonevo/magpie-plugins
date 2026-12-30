@@ -1,0 +1,17 @@
+# Only send runtime files to the builder.
+**
+!package.json
+!main.mjs
+!host.hooks.mjs
+!MAGPIE-LICENSE.txt
+!bin/
+!bin/session-manager
+!bin/session-manager-*
+!page/
+!page/*.css
+!page/*.js
+!page/*.html
+!page/icons/
+!page/icons/*
+**/.DS_Store
+**/*.map

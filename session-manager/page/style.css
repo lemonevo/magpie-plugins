@@ -1412,7 +1412,7 @@ button.source-menu-heading:hover { background: var(--subtle); }
   padding: 3px 5px;
   border: 0;
   border-radius: 5px;
-  background: transparent;
+  background: color-mix(in srgb, var(--magpie-pill) 75%, var(--magpie-card));
   transition: color var(--feedback);
   color: var(--magpie-fg-2);
   font: inherit;

@@ -30,8 +30,8 @@ import (
 
 const remoteHelper = "/usr/local/bin/magpie-session-manager"
 const legacyPrivate = "/.local/share/magpie-session-manager/bin/reader"
-const privateReaderSuffix = legacyPrivate + "-v033-title"
-const systemReader = remoteHelper + "-v033-title"
+const privateReaderSuffix = legacyPrivate + "-v034"
+const systemReader = remoteHelper + "-v034"
 
 var accountName = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.@-]*\$?$`)
 var sshHost = regexp.MustCompile(`^[A-Za-z0-9:][A-Za-z0-9.:%_-]*$`)
@@ -478,7 +478,7 @@ func sshError(operation string, err error) error {
 }
 
 func (s remoteServer) legacyReader(privateOnly bool) bool {
-	for _, suffix := range []string{"", "-v025", "-v031", "-v032", "-v032-search", "-v033", "-v033-fts", "-v033-org"} {
+	for _, suffix := range []string{"", "-v025", "-v031", "-v032", "-v032-search", "-v033", "-v033-fts", "-v033-org", "-v033-title"} {
 		if strings.HasSuffix(s.Binary, legacyPrivate+suffix) || (!privateOnly && s.User == "root" && s.Binary == remoteHelper+suffix) {
 			return true
 		}
@@ -975,7 +975,10 @@ func (s *sourceRegistry) route(r *http.Request, in input) (any, error) {
 	default:
 		return nil, errors.New("unknown route")
 	}
-	if path == "/api/list" || path == "/api/detail" {
+	if path == "/api/list" && in.Op == "previews" {
+		// Preview rows only contain revision and transcript summary.
+		in.Notes = nil
+	} else if path == "/api/list" || path == "/api/detail" {
 		c, e := s.notes()
 		if e != nil {
 			return nil, e
