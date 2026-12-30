@@ -83,7 +83,7 @@ PY_CONTENT
 cp "$native_dir/minimax.go" "$source_dir/internal/sessions/session_manager_minimax.go"
 cp "$native_dir/adapters.go" "$source_dir/internal/sessions/session_manager_adapters.go"
 cp "$native_dir/context.go" "$source_dir/internal/sessions/session_manager_context.go"
-for name in group batch main remember password_ssh sources authorization service zcode_trash; do
+for name in native_title organizer search group batch main remember password_ssh sources authorization service zcode_trash; do
   cp "$native_dir/$name.go" "$source_dir/cmd/session-manager/$name.go"
 done
 cp "$native_dir/sessions.go" "$source_dir/internal/sessions/session_manager.go"

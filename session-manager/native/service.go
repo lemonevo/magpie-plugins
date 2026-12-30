@@ -610,7 +610,9 @@ func (s *serviceController) handler(address string, local, readOnly bool) http.H
 							http.Error(w, `{"error":"invalid server group"}`, 400)
 							return
 						}
-						if r.URL.Path == "/api/batch-export" {
+						if r.URL.Path == "/api/organize" {
+							result, err = s.sources.organize(r, in)
+						} else if r.URL.Path == "/api/batch-export" {
 							var streamed bool
 							result, streamed, err = s.sources.batchExport(w, r, in)
 							if streamed {

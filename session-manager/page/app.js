@@ -195,7 +195,7 @@ const words = {
   clearProjectConfirm: ["Move {count} deletable session(s) in project “{project}” to the macOS Trash? You can restore them later from Trash.", "将项目“{project}”中的 {count} 条可删除会话移到 macOS 废纸篓？之后可从废纸篓恢复。"],
   clearProjectKeep: [" {count} protected session(s) in this project will be kept.", "该项目中另有 {count} 条受保护的会话将保留。"],
   clearProjectSuccess: ["Moved {count} session(s) from {project} to the Trash", "已将项目 {project} 中的 {count} 条会话移到废纸篓"],
-  rename: ["Rename display title", "重命名显示标题"],
+  rename: ["Rename session", "重命名会话"],
   renameUnavailable: ["This session cannot be renamed", "此会话无法重命名"],
   name: ["Session title", "会话标题"],
   deleteSessions: ["Delete {count} selected session(s)?", "删除选中的 {count} 条会话？"],
@@ -247,7 +247,15 @@ const words = {
   clickToCollapse: ["Click to collapse", "点击收起"],
   systemPrompt: ["System prompt", "系统提示词"],
   chatOnly: ["Chat only", "仅看对话"],
-  chatOnlyHint: ["Show only user and assistant text. Exports keep the full transcript.", "只显示用户和助手的正文，导出仍保留完整记录"],
+  pickMessage: ["Select message", "选择消息"],
+  copyMessage: ["Copy message", "复制这条消息"],
+  copyPicked: ["Copy selected ({count})", "复制已选（{count}）"],
+  selectedMessages: ["Selected messages ({count})", "已选消息（{count}）"],
+  exportChat: ["Chat only", "仅对话"],
+  exportFull: ["Full record", "完整记录"],
+  chatExportHint: ["Chat includes only user and assistant text. Full records may include system prompts, reasoning and tool outputs.", "仅对话只包含用户和助手的正文。完整记录可能包含系统提示词、思考和工具输出。"],
+  preparingChat: ["Preparing conversation…", "正在读取完整对话…"],
+  chatOnlyHint: ["Show only user and assistant text. Choose export scope separately.", "每轮默认显示最后一条回复，中间回复可展开。导出时可单独选择范围"],
   noChat: ["No dialogue in this session. Turn off Chat only to view all events.", "没有可显示的对话，关闭「仅看对话」可查看完整记录。"],
   claude_snapshot: ["Claude Code snapshot", "Claude Code 指令快照"],
   claude_system: ["Claude Code system message", "Claude Code 系统消息"],
@@ -312,6 +320,7 @@ const agentGlyphs = {
 const agentIconFiles = globalThis.AGENT_ICON_FILES && typeof globalThis.AGENT_ICON_FILES === "object" ? globalThis.AGENT_ICON_FILES : {};
 const detailCache = new Map();
 const MESSAGE_BATCH = 100;
+const messageBatch = () => selectedSource ? 20 : MESSAGE_BATCH;
 const DETAIL_CACHE_LIMIT = 8;
 const CACHE_BYTES = 8 * 1024 * 1024;
 let detailAbort;
@@ -514,6 +523,76 @@ function agentClass(id) {
   return "agent-" + String(id || "").toLowerCase().replace(/[^a-z0-9-]+/g, "-");
 }
 
+const avatarPreference="magpie.session-manager.avatar";
+let avatarURL="";
+try {avatarURL=localStorage.getItem(avatarPreference)||"";}catch{}
+const avatarRow=node("div",null,"setting-row avatar-setting");
+const avatarPreview=node("span",null,"role-avatar");
+const filePicker=node("input");
+filePicker.type="file";
+filePicker.accept="image/jpeg,image/png,image/webp,image/gif";
+filePicker.hidden=true;
+const chooseAvatar=button("",()=>filePicker.click(),true,"","btn-ghost");
+const resetAvatar=button("",()=>saveAvatar(""),true,"","btn-ghost");
+avatarRow.append(avatarPreview,chooseAvatar,resetAvatar,filePicker);
+$("settingsPopover").querySelector(".settings-title").after(avatarRow);
+function paintUserAvatar(target){
+  if(!avatarURL){target.replaceChildren(icon("user"));return;}
+  const image=node("img");
+  image.src=avatarURL;
+  image.alt="";
+  target.replaceChildren(image);
+}
+function saveAvatar(url){
+  try{
+    localStorage.setItem(avatarPreference,url);
+    avatarURL=url;
+    document.querySelectorAll(".role-user .role-avatar").forEach(paintUserAvatar);
+    avatarLabels();
+  }catch{setStatus(tr("当前窗口无法保存头像","Avatar storage unavailable"),"error");}
+}
+function avatarLabels(){
+  chooseAvatar.textContent=tr("更换用户头像","Change avatar");
+  resetAvatar.textContent=tr("重置","Reset");
+  resetAvatar.disabled=!avatarURL;
+  paintUserAvatar(avatarPreview);
+}
+filePicker.onchange=async()=>{
+  const file=filePicker.files[0];
+  filePicker.value="";
+  if(!file)return;
+  try{
+    if(file.size>12*1024*1024 || !/^image\/(png|jpeg|webp|gif)$/.test(file.type))throw Error();
+    const image=await createImageBitmap(file);
+    const side=Math.min(image.width,image.height);
+    const canvas=node("canvas");
+    canvas.width=canvas.height=128;
+    canvas.getContext("2d").drawImage(image,(image.width-side)/2,(image.height-side)/2,side,side,0,0,128,128);
+    image.close();
+    saveAvatar(canvas.toDataURL("image/webp",.88));
+  }catch{setStatus(tr("请选择 12 MB 以内的 PNG、JPG、WebP 或 GIF 图片","Choose a PNG, JPG, WebP or GIF up to 12 MB"),"error");}
+};
+const modelIcons=[
+  [/deepseek/,"deepseek-color"],[/claude|anthropic|sonnet|opus|haiku/,"claude-color"],
+  [/gemini/,"geminicli-color"],[/qwen/,"qwen-color"],[/kimi|moonshot/,"kimi"],
+  [/minimax/,"minimax-color"],[/mistral/,"mistral-color"],[/grok/,"grok"],
+  [/gpt|openai|codex|\bo[134]\b/,"codex-color"]
+];
+function paintAssistantAvatar(target,model){
+  const id=modelIcons.find(([pattern])=>pattern.test(model.toLowerCase()))?.[1];
+  const file=agentIconFiles[id];
+  if(!file){
+    target.replaceChildren(detail?.session.agent?agentLogo(detail.session.agent):icon("bot"));
+    return;
+  }
+  const img=node("img");
+  img.alt="";
+  img.onerror=()=>target.replaceChildren(icon("bot"));
+  img.src="icons/"+file;
+  target.title=model;
+  target.replaceChildren(img);
+}
+
 function paintAgentLogo(logo, id) {
   const item = state.agents.find(agent => agent.id === id);
   const file = item?.icon && agentIconFiles[item.icon];
@@ -618,12 +697,297 @@ function emptyState(iconName, title, hint, cls = "") {
   return wrap;
 }
 
+let archived = false;
+const canOrganize = document.querySelector('meta[name="local-page"]').content === "true";
+const tr = (zh,en) => language === "zh" ? zh : en;
+const tools = node("div",null,"organize-bar");
+const activeTab = button("",()=>showArchive(false));
+const historyTab = button("",()=>showArchive(true));
+const archiveButton = button("",moveSessions);
+const summaryButton = button("",()=>summarizeTitles());
+tools.append(activeTab,historyTab,archiveButton,summaryButton);
+$("rows").before(tools);
+
+function paintOrganizer(){
+  activeTab.textContent=tr("会话","Active");
+  historyTab.textContent=tr("归档","Archive");
+  activeTab.setAttribute("aria-pressed",String(!archived));
+  historyTab.setAttribute("aria-pressed",String(archived));
+  const count=picked.size;
+  archiveButton.textContent=archived?tr("移回列表","Restore"):tr("移入归档","Archive");
+  archiveButton.hidden=summaryButton.hidden=!canOrganize;
+  archiveButton.disabled=busy || !(count || selected);
+  summaryButton.disabled=busy || !!jobReport?.Running || !state.total;
+  summaryButton.textContent=count?tr("总结已选","Title selected"):tr("总结标题","AI titles");
+  activeTab.disabled=historyTab.disabled=busy;
+}
+
+function showArchive(next){
+  if (busy || archived===next) return;
+  archived=next;
+  clearDetail();
+  setBatchMode(false);
+  page=0;
+  paintOrganizer();
+  void load(false,{jumpFirst:!!searchQuery()});
+}
+
+async function refreshOrganizer(clear=false){
+  detailCache.clear();
+  if(clear) clearDetail();
+  setBatchMode(false);
+  await load(false,{keepScroll:true});
+  if(selected) await openSession(selected,{force:true,jumpToSearch:false});
+}
+
+async function moveSessions(target){
+  const keys=Array.isArray(target)?target:picked.size?[...picked]:[selected];
+  if(busy || !keys[0]) return;
+  busy=true;
+  paintOrganizer();
+  try{
+    await request("organize",{op:archived?"restore":"archive",keys});
+    await refreshOrganizer(keys.includes(selected));
+    setStatus(t("done"),"success");
+  }catch(e){setStatus(e.message,"error");}
+  finally{busy=false;updateBulk();}
+}
+
+let titlePrefs;
+function titlePreferenceLabels(){
+  if(!canOrganize)return;
+  const group=$("nativeTitleSettings");
+  group.replaceChildren(node("div",tr("会话标题管理","Session titles"),"settings-title"));
+  for(const [key,label] of [
+    ["native",tr("同步修改 Agent 原生标题","Sync native Agent titles")],
+    ["ai",tr("AI 总结时同步原生标题","Sync AI-generated titles")],
+    ["backup",tr("修改前自动备份","Back up before renaming")]
+  ]){
+    const row=node("label",null,"setting-row");
+    const control=node("span",null,"switch");
+    const box=node("input");
+    box.type="checkbox";
+    box.checked=!!titlePrefs?.[key];
+    box.disabled=!titlePrefs || (key!=="native" && !titlePrefs.native);
+    box.onchange=async()=>{
+      for(const input of group.querySelectorAll("input"))input.disabled=true;
+      try{
+        titlePrefs=await request("organize",{op:"titlePrefs",titlePrefs:{...titlePrefs,[key]:box.checked}});
+      }catch(e){setStatus(e.message,"error");}
+      titlePreferenceLabels();
+    };
+    control.append(box,node("span",null,"switch-track"));
+    row.append(node("span",label,"setting-name"),control);
+    group.append(row);
+  }
+  group.append(node("p",titlePrefs?.native?
+    tr("支持 Pi、Claude Code 和 Codex 文件索引。其他来源仅改显示标题。","Pi, Claude Code and Codex file index. Other sources use display titles."):
+    tr("只修改插件显示标题。","Only change display titles."),"setting-hint"));
+}
+if(canOrganize){
+  const group=node("section",null,"server-settings");
+  group.id="nativeTitleSettings";
+  avatarRow.after(group);
+}
+
+async function editTitle(session){
+  const sync=titlePrefs?.native && ["pi","claude","codex"].includes(session.agent);
+  const title=await ask(sync?tr("修改会话标题并尝试同步原生名称","Rename and sync native title"):t("name"),session.title||"");
+  if(!title?.trim()) return;
+  try{
+    const result=await request("organize",{op:"title",keys:[session.key],title,force:true});
+    await refreshOrganizer();
+    setStatus(result.sync==="native"?tr("已写入原生标题，请重新打开客户端会话列表","Native title written. Reopen the client list."):tr("仅更新插件显示标题","Updated display title only"),"success");
+  }catch(e){setStatus(e.message,"error");}
+}
+
+let jobReport, jobTimer, jobDialog;
+const jobButton = button("", showJob, true, "", "btn-ghost title-job");
+jobButton.hidden = true;
+tools.after(jobButton);
+
+function showJob(){
+  if (!jobReport || jobDialog?.open) return;
+  const dialog = node("dialog", null, "modal export-dialog");
+  jobDialog = dialog;
+  dialog.append(node("div",null,"modal-form"));
+  document.body.append(dialog);
+  dialog.onclose = () => {dialog.remove();jobDialog=null;};
+  renderJob();
+  dialog.showModal();
+}
+
+async function retryTitles(job, key=""){
+  try {
+    const result=await request("organize",{op:"retryTitles",key:String(job.ID),title:key,members:[]});
+    await watchTitles(result);
+  } catch(e){setStatus(e.message,"error");}
+}
+
+async function visitFailure(item){
+  if(busy || switchingSource) return;
+  jobDialog.close();
+  $("query").value="";
+  archived=item.Archived;
+  await switchSource(item.Source,item.Account);
+  const key=item.Session;
+  const valid=()=>selectedSource===item.Source && selectedAccount===(item.Account || sourceInfo.current.name) && !selectedGroup;
+  if(!valid()) return;
+  try{
+    if(!state.rows.some(row=>row.key===key)){
+      const {selection}=await request("list",{op:"selection",grouped});
+      if(!valid())return;
+      const index=selection.findIndex(row=>row.key===key);
+      if(index>=0){
+        page=Math.floor(index/60);
+        await load(false,{paged:true});
+      }
+    }
+    if(!valid())return;
+    await openSession(key,{force:true});
+    $("rows").querySelector(".row.selected")?.scrollIntoView({block:"nearest"});
+  }catch(e){setStatus(e.message,"error");}
+}
+
+function renderJob(){
+  const j=jobReport;
+  const failed=j.Failures?.length || 0;
+  const count=j.Saved+j.Skipped+failed;
+  const label=j.Running?tr("正在总结","Generating"):j.Stopped?tr("已停止","Stopped"):tr("总结完成","Finished");
+  const text=label+" · "+count+"/"+j.Total+(failed?tr(" · 失败 "," · Failed ")+failed:"");
+  jobButton.hidden=false;
+  jobButton.textContent=text+"  ›";
+  jobButton.classList.toggle("has-errors",!!failed);
+  paintOrganizer();
+  if (!jobDialog) return;
+  const panel=jobDialog.firstChild;
+  const failures=node("div",null,"job-errors");
+  for(const item of j.Failures || []){
+    const row=node("div");
+    row.append(button(item.Title||item.Key,()=>visitFailure(item),!!item.Session,"","job-link"),node("small",item.Key),node("span",item.Reason));
+    if(!j.Running)row.append(button(tr("重试","Retry"),()=>retryTitles(j,item.Key),true,"","btn-ghost"));
+    failures.append(row);
+  }
+  const actions=node("div",null,"modal-actions");
+  if(failed && !j.Running) actions.append(button(tr("重试全部失败项","Retry failed"),()=>retryTitles(j)));
+  if(j.Running) actions.append(button(tr("停止任务","Stop"),async()=>{
+    try { await request("organize",{op:"stopTitles",key:String(j.ID)}); }
+    catch(e){setStatus(e.message,"error");}
+  },true,"","btn-danger"));
+  else actions.append(button(tr("清除提示","Dismiss"),()=>{
+    jobButton.hidden=true;
+    try{localStorage.setItem("dismissedTitleJob",String(j.ID));}catch{}
+    jobDialog.close();
+  },true,"","btn-ghost"));
+  actions.append(button(j.Running?tr("后台运行","Run in background"):tr("关闭","Close"),()=>jobDialog.close(),true,"","btn-primary"));
+  const scroll=panel.querySelector(".job-errors")?.scrollTop||0;
+  panel.replaceChildren(node("h2",text,"modal-title"),node("p",tr(`已保存 ${j.Saved} 条，跳过 ${j.Skipped} 条`,`Saved ${j.Saved}, skipped ${j.Skipped}`),"modal-note"),failures,actions);
+  failures.scrollTop=scroll;
+}
+
+async function watchTitles(initial){
+  clearTimeout(jobTimer);
+  try{
+    const j=initial || await request("organize",{op:"titleStatus"});
+    if (!j.ID) return;
+    try{if(!j.Running && localStorage.getItem("dismissedTitleJob")===String(j.ID))return;}catch{}
+    const previous=jobReport;
+    jobReport=j;
+    renderJob();
+    if(j.Running) jobTimer=setTimeout(()=>watchTitles(),1500);
+    else if(previous?.Running){
+      detailCache.clear();
+      if (!sweep && !switchingSource) {
+        const next=await load(false,{keepScroll:true,silent:true});
+        const updated=next?.rows.find(r=>r.key===selected);
+        if(updated && detail?.session.key===selected){
+          detail.session.title=updated.title;
+          const heading=$("detail").querySelector(".detail-title");
+          if(heading && !searchQuery()) heading.textContent=heading.title=updated.title;
+        }
+      }
+      setStatus(jobButton.textContent.slice(0,-3),j.Failures?.length?"error":"success");
+    }
+  }catch(error){
+    if(jobReport?.Running)jobTimer=setTimeout(()=>watchTitles(),5000);
+    setStatus(error.message,"error");
+  }
+}
+
+async function summarizeTitles(target){
+  if(busy) return;
+  const dialog=node("dialog",null,"modal export-dialog");
+  const body=node("div",null,"modal-form");
+  const note=node("p",t("loading"),"modal-note");
+  const model=node("select",null,"modal-input");
+  model.setAttribute("aria-label",tr("标题模型","Title model"));
+  const force=node("input");
+  force.type="checkbox";
+  const label=node("label",null,"title-force");
+  label.append(force,tr("强制覆盖已总结和手动修改的标题","Overwrite generated and edited titles"));
+  const controls=node("div",null,"modal-actions");
+  const abort=new AbortController();
+  const api=(path,args)=>request(path,args,abort.signal);
+  const cancel=button(t("cancel"),()=>dialog.close(),true,"","btn-ghost");
+  const run=button(tr("开始总结","Generate"),generate,false,"","btn-primary");
+  controls.append(cancel,run);
+  const scope=node("select",null,"modal-input");
+  scope.setAttribute("aria-label",tr("总结范围","Scope"));
+  const options=new Map();
+  function addScope(id,text,keys){
+    options.set(id,keys);
+    scope.add(new Option(text+" ("+keys.length+")",id));
+  }
+  if(target) addScope("target",tr("右键选中的会话","Target session"),[target.key]);
+  if(picked.size) addScope("picked",tr("已选会话","Selected"),[...picked]);
+  if(selected && !target) addScope("one",tr("当前会话","Current"),[selected]);
+  body.append(node("h2",tr("AI 总结标题","Generate titles"),"modal-title"),scope,model,label,note,controls);
+  dialog.append(body);
+  document.body.append(dialog);
+  dialog.showModal();
+  let working=false;
+  dialog.onclose=()=>{abort.abort();dialog.remove()};
+  let pending;
+  function updateCount(){
+    const all=options.get(scope.value)||[];
+    const n=all.filter(k=>force.checked||pending.has(k)).length;
+    note.textContent=tr(`将发送 ${n} 条会话的对话节选给所选模型，跳过 ${all.length-n} 条。可能产生费用。`,`Send chat excerpts from ${n} sessions to the model. Skip ${all.length-n}. Charges may apply.`);
+    if(titlePrefs?.native && titlePrefs.ai) note.textContent+=tr(" 将同步支持的原生标题。"," Supported native titles will be updated.");
+    run.disabled=!model.value||!n;
+  }
+  try{
+    const [models,result]=await Promise.all([api("organize",{op:"models"}),api("list",{op:"selection",agent:selectedAgent,query:searchQuery(),grouped})]);
+    if(!models.length) throw Error(tr("Magpie 未提供可用模型","No Magpie models available"));
+    addScope("all",tr("全部匹配会话","All matching"),result.selection.filter(x=>x.transcript).map(x=>x.key));
+    for(const id of models) model.add(new Option(id,id));
+    try{const prev=localStorage.getItem("titleModel");if(models.includes(prev))model.value=prev;}catch{}
+    pending=new Set(await api("organize",{op:"pending",keys:[...new Set([...options.values()].flat())]}));
+    force.onchange=scope.onchange=updateCount;
+    updateCount();
+  }catch(e){note.textContent=e.message;}
+  async function generate(){
+    if(working||!pending) return;
+    const keys=options.get(scope.value).filter(k=>force.checked||pending.has(k));
+    working=true;
+    cancel.disabled=run.disabled=force.disabled=model.disabled=scope.disabled=true;
+    try{localStorage.setItem("titleModel",model.value);}catch{}
+    try{
+      const job=await api("organize",{op:"startTitles",archived,keys,model:model.value,force:force.checked});
+      dialog.close();
+      void watchTitles(job);
+    }catch(e){
+      note.textContent=e.message;
+      working=cancel.disabled=run.disabled=force.disabled=model.disabled=scope.disabled=false;
+    }
+  }
+}
+
 async function request(path, body, signal) {
-  const members = selectedGroup && ["list", "detail", "action", "batch-export"].includes(path) ? selectedGroup.members : undefined;
+  const members = selectedGroup && ["list", "detail", "action", "batch-export", "organize"].includes(path) ? selectedGroup.members : undefined;
   const response = await fetch("api/" + path, {
     method: "POST",
     headers: { "Content-Type": "application/json", "X-Session-Token": token },
-    body: JSON.stringify({ source: selectedSource, account: selectedAccount, members, searchScope: path === "list" ? searchScope() : undefined, ...body }),
+    body: JSON.stringify({ archived: path === "list" && archived, source: selectedSource, account: selectedAccount, members, searchScope: path === "list" ? searchScope() : undefined, ...body }),
     signal
   });
   // A restarted local helper issues a fresh page token. Reload only an
@@ -640,8 +1004,11 @@ async function request(path, body, signal) {
 }
 
 function labels({ rerender = true } = {}) {
+  paintOrganizer();
   document.documentElement.lang = language === "zh" ? "zh-CN" : "en";
   document.title = t("title");
+  titlePreferenceLabels();
+  avatarLabels();
   for (const item of document.querySelectorAll("[data-label]")) item.textContent = t(item.dataset.label);
   renderSources();
   labelSearchScope();
@@ -802,6 +1169,7 @@ function exportSelection() {
 $("batchExport").onclick = exportSelection;
 
 function updateBulk() {
+  paintOrganizer();
   const bulk = $("bulk");
   const count = picked.size;
   const selection = [...picked];
@@ -824,6 +1192,7 @@ function updateBulk() {
 }
 
 function updateSelection() {
+  paintOrganizer();
   for (const row of $("rows").querySelectorAll(".row[data-key]")) {
     row.classList.toggle("selected", row.dataset.key === selected);
   }
@@ -1195,7 +1564,16 @@ function sessionRow(session) {
   const entry = node("button", null, "entry");
   entry.type = "button";
   entry.onclick = event => selectEntry(event, session);
-  entry.append(highlighted("h3", session.title || session.id, "row-title"));
+  row.onclick = event => {
+    if (isBatchSelectionActive() && event.target === row) selectEntry(event, session);
+  };
+  const heading = highlighted("h3", session.title || session.id, "row-title");
+  heading.title = session.title || session.id;
+  entry.append(heading);
+  if (state.streaming && !session.last && !session.previewLoaded) {
+    entry.append(node("p", "", "row-summary pending-preview"));
+    previewObserver.observe(row);
+  }
   const summaryText = cleanSummary(session.last);
   if (summaryText) {
     const summary = highlighted("p", summaryText, "row-summary");
@@ -1222,7 +1600,58 @@ function sessionRow(session) {
   return row;
 }
 
+// Only visible rows and a small buffer need transcript previews.
+const visiblePreviews = new Set();
+let previewBusy = false;
+let previewTimer;
+const previewObserver = new IntersectionObserver(entries => {
+  for (const entry of entries) {
+    if (entry.isIntersecting && entry.target.isConnected) visiblePreviews.add(entry.target);
+    else visiblePreviews.delete(entry.target);
+  }
+  schedulePreviews();
+}, { root: $("rows"), rootMargin: "160px" });
+
+function schedulePreviews() {
+  clearTimeout(previewTimer);
+  if (visiblePreviews.size) previewTimer = setTimeout(fillPreviews, 160);
+}
+
+async function fillPreviews() {
+  if (previewBusy || !state.streaming || !visiblePreviews.size) return;
+  if (listAbort || state.fetching || detailLoading || sweep || busy) return schedulePreviews();
+  const current = state;
+  const targets = [...visiblePreviews].slice(0, 4);
+  for (const el of targets) {
+    previewObserver.unobserve(el);
+    visiblePreviews.delete(el);
+  }
+  previewBusy = true;
+  try {
+    const result = await request("list", {op:"previews", keys:targets.map(el => el.dataset.key)});
+    if (state !== current) return;
+    for (const item of result.rows || []) {
+      const session = current.rows.find(row => row.key === item.key);
+      if (session && item.revision === session.revision) { session.last = item.last || ""; session.previewLoaded = true; }
+    }
+  } catch {
+    // An unavailable preview must not block opening the conversation.
+  } finally {
+    for (const el of targets) {
+      const summary = el.querySelector(".pending-preview");
+      if (!summary || !el.isConnected) continue;
+      const text = cleanSummary(current.rows.find(row => row.key === el.dataset.key)?.last);
+      summary.classList.remove("pending-preview");
+      summary.title = summary.textContent = text;
+    }
+    previewBusy = false;
+    schedulePreviews();
+  }
+}
+
 function renderRows({ resetScroll = false } = {}) {
+  previewObserver.disconnect();
+  visiblePreviews.clear();
   finishSweep(true);
   const rows = $("rows");
   const previousScroll = rows.scrollTop;
@@ -1328,6 +1757,17 @@ function renderRows({ resetScroll = false } = {}) {
 }
 
 function updatePager() {
+  if (state.streaming) {
+    $("page").textContent = `${state.rows.length} / ${state.total}`;
+    $("listCount").textContent = String(state.total);
+    $("prev").disabled = true;
+    $("next").disabled = state.rows.length >= state.total || !!state.fetching;
+    $("next").title = t("more");
+    $("next").setAttribute("aria-label", t("more"));
+    return;
+  }
+  $("next").title = t("next");
+  $("next").setAttribute("aria-label", t("next"));
   const pages = Math.max(1, Math.ceil(state.total / state.pageSize));
   $("page").textContent = `${page + 1} / ${pages} · ${state.total}`;
   $("prev").disabled = page === 0;
@@ -1366,6 +1806,44 @@ function sameListValue(a, b) {
   return true;
 }
 
+function nearListEnd() {
+  const list = $("rows");
+  return list.scrollHeight - list.scrollTop - list.clientHeight < 420;
+}
+
+async function appendRemoteRows() {
+  if (!state.streaming || listAbort || state.fetching || sweep ||
+      state.rows.length >= state.total || searchQuery() || grouped || switchingSource) return;
+  const current = state;
+  const ticket = listing;
+  const memberOffsets = Object.create(null);
+  for (const row of current.rows) if (row.owner) memberOffsets[row.owner] = (memberOffsets[row.owner] || 0) + 1;
+  current.fetching = true;
+  updatePager();
+  try {
+    const next = await request("list", {op:"stream", agent:selectedAgent, offset:current.rows.length, memberOffsets});
+    if (current !== state || ticket !== listing || searchQuery() || sweep) return;
+    if (next.warning !== current.warning) return load(true);
+    const seen = new Set(current.rows.map(row => row.key));
+    if (next.total !== current.total || !next.rows.length || next.rows.some(row => seen.has(row.key))) {
+      return load(true);
+    }
+    rememberCapabilities(next.rows);
+    current.rows.push(...next.rows);
+    const card = $("rows").querySelector(".session-list-card");
+    card.append(...next.rows.map(sessionRow));
+    if (picked.size) syncPickedState();
+  } catch (error) {
+    if (current === state && ticket === listing) setStatus(error.message, "error");
+  } finally {
+    current.fetching = false;
+    if (current === state) updatePager();
+  }
+}
+$("rows").addEventListener("scroll", () => {
+  if (state.streaming && nearListEnd()) void appendRemoteRows();
+}, {passive:true});
+
 async function load(refresh = false, options = {}) {
   if (switchingSource) return null;
   const ticket = ++listing;
@@ -1375,10 +1853,12 @@ async function load(refresh = false, options = {}) {
   if (!options.silent) setStatus(t("loading"), "busy");
   try {
     const requestedQuery = searchQuery();
+    const stream = !options.paged && !!selectedSource && !grouped && !requestedQuery && page === 0;
     const { selectedRevision: revision, ...next } = await request("list", {
       key: openKey,
       agent: selectedAgent,
       query: requestedQuery,
+      op: stream ? "stream" : "",
       page,
       grouped,
       refresh
@@ -1388,6 +1868,13 @@ async function load(refresh = false, options = {}) {
     const sameSelection = openKey && selected === openKey;
     const needsDetail = refresh && sameSelection && !detailLoading &&
       (!options.silent || detail?.session.revision !== revision);
+    next.streaming = stream && next.pageSize === 16;
+    if (options.silent && state.streaming && $("rows").scrollTop > 100) return state;
+    if (options.silent && next.streaming && state.streaming && next.total === state.total &&
+        next.warning === state.warning && next.rows.every((row, i) => row.key === state.rows[i]?.key && row.revision === state.rows[i]?.revision && row.title === state.rows[i]?.title)) {
+      if (needsDetail) await refreshDetail(revision, ticket);
+      return state;
+    }
     if (options.silent && sameListValue(next, state)) {
       if (needsDetail) await refreshDetail(revision, ticket);
       return state;
@@ -1424,7 +1911,10 @@ async function load(refresh = false, options = {}) {
     if (ticket === listing && error.name !== "AbortError") setStatus(error.message, "error");
     return null;
   } finally {
-    if (ticket === listing) listAbort = null;
+    if (ticket === listing) {
+      listAbort = null;
+      if (state.streaming && nearListEnd()) void appendRemoteRows();
+    }
   }
 }
 
@@ -1450,7 +1940,7 @@ async function refreshDetail(revision, ticket) {
   const previous = detail;
   const length = previous.messages.length;
   const query = searchQuery();
-  const limit = searchScope() !== "title" && query ? 0 : Math.max(MESSAGE_BATCH, length + (previous.more ? 0 : MESSAGE_BATCH));
+  const limit = searchScope() !== "title" && query ? 0 : Math.max(messageBatch(), length + (previous.more ? 0 : messageBatch()));
   const value = await request("detail", { key, limit }, listAbort.signal);
   if (ticket !== listing || detail !== previous || previous.messages.length !== length || query !== searchQuery()) return;
 
@@ -1459,14 +1949,14 @@ async function refreshDetail(revision, ticket) {
   const atEnd = !query && !previous.more && panel.scrollHeight - panel.scrollTop - panel.clientHeight < 32;
   const expanded = [...panel.querySelectorAll(".accordion-panel[open], .collapse-toggle[aria-expanded=true]")]
     .map(el => Number(el.closest(".message").dataset.messageIndex));
-  const visible = Number(panel.querySelector(".message:last-child")?.dataset.messageIndex ?? -1) + 1;
+  const visible = Number(panel.querySelector(".message-list > .message:last-child")?.dataset.messageIndex ?? -1) + 1;
   const match = currentSearchMatch;
   detail = value;
   drawDetail({ jumpToSearch: false, minimumShown: atEnd ? value.messages.length : visible, match });
   for (const index of expanded) {
     if (previous.messages[index]?.text !== value.messages[index]?.text) continue;
     const card = panel.querySelector(`.message[data-message-index="${index}"]`);
-    card?.querySelector(".accordion-panel:not([open]) summary, .collapse-toggle[aria-expanded=false]")?.click();
+    card?.querySelector(".accordion-panel:not([open]) summary, .collapse-toggle[aria-expanded=false]:not([hidden])")?.click();
   }
   requestAnimationFrame(() => {
     if (detail === value) panel.scrollTop = atEnd ? panel.scrollHeight : scrollTop;
@@ -1512,7 +2002,7 @@ async function openSession(key, options = {}) {
   detailError = "";
   drawDetail({ resetScroll: true });
   try {
-    const value = await request("detail", { key, limit: searchScope() !== "title" && query ? 0 : MESSAGE_BATCH }, detailAbort.signal);
+    const value = await request("detail", { key, limit: searchScope() !== "title" && query ? 0 : messageBatch() }, detailAbort.signal);
     if (ticket !== reading) return;
     cacheDetail(key, value.session.revision, value);
     detail = { ...value, messages: value.messages.slice() };
@@ -1609,12 +2099,17 @@ function appendCodeBlock(target, languageName, codeText) {
   const copy = node("button", null, "code-copy");
   copy.type = "button";
   const copyLabel = node("span", t("copy"));
+  copyLabel.setAttribute("aria-live", "polite");
   copy.append(icon("copy"), copyLabel);
+  let feedbackTimer;
   copy.onclick = async () => {
     const ok = await copyText(codeText);
     copyLabel.textContent = ok ? t("copied") : t("copyFailed");
     if (!ok) setStatus(t("copyFailed"), "error");
-    setTimeout(() => {
+    clearTimeout(feedbackTimer);
+    copy.classList.toggle("copied", ok);
+    feedbackTimer = setTimeout(() => {
+      copy.classList.remove("copied");
       if (copy.isConnected) copyLabel.textContent = t("copy");
     }, 1400);
   };
@@ -1890,12 +2385,250 @@ function contextLabel(text) {
   return t("environmentContext");
 }
 
+// Store original positions so selection order never changes transcript order.
+const pickedMessages = new Map();
+let messageOwner;
+function chosenMessages() {
+  return [...pickedMessages].sort(([a], [b]) => a - b).map(([, msg]) => msg);
+}
+
+async function copyMessages(messages) {
+  if (!messages.length) return;
+  const text = messages.length === 1 ? messages[0].text :
+    messages.map(m => roleName(m.role) + "：\n" + m.text).join("\n\n");
+  const ok = await copyText(text);
+  setStatus(t(ok ? "copied" : "copyFailed"), ok ? "success" : "error");
+}
+
+let messageAnchor = -1;
+const expandedTurns = new Set();
+
+function pickChat(card, range, checked) {
+  const index = Number(card.dataset.messageIndex);
+  const list = card.closest(".message-list");
+  const rows = [...list.querySelectorAll(".message:not([hidden]):has(.message-check)")];
+  const start = rows.findIndex(row => Number(row.dataset.messageIndex) === messageAnchor);
+  const end = rows.indexOf(card);
+  if (end < 0) return;
+  const extend = range && start >= 0 && start !== end;
+  if (!extend) messageAnchor = index;
+  for (const row of extend ? rows.slice(Math.min(start,end),Math.max(start,end)+1) : [card]) {
+    const i = Number(row.dataset.messageIndex);
+    const on = extend || checked;
+    row.querySelector(".message-check").checked = on;
+    if (on) pickedMessages.set(i, detail.messages[i]);
+    else pickedMessages.delete(i);
+  }
+  refreshMessageSelection();
+}
+
+// A later assistant text supersedes the previous one, even across page boundaries.
+function turnFolder() {
+  let last, toggle, earlier, key;
+  return (card, message) => {
+    if (!chatMessage(message) || !message.text?.trim()) return;
+    if (message.role === "user") {
+      last = toggle = null;
+      return;
+    }
+    if (last) {
+      if (!toggle) {
+        key = last.dataset.messageIndex;
+        earlier = [];
+        toggle = button("", null, true, "chevron", "turn-toggle");
+        last.before(toggle);
+        const group = earlier, control = toggle, id = key;
+        toggle.onclick = () => {
+          const show = control.getAttribute("aria-expanded") !== "true";
+          if (show) expandedTurns.add(id);
+          else expandedTurns.delete(id);
+          control.setAttribute("aria-expanded", String(show));
+          for (const row of group) {
+            row.hidden = !show;
+            if (!show && pickedMessages.delete(Number(row.dataset.messageIndex))) {
+              row.querySelector(".message-check").checked = false;
+            }
+          }
+          if (!show) refreshMessageSelection();
+          if (show) fitMessages(group.map(row => row.querySelector(".message-body")));
+          scheduleDetailCheck();
+        };
+      }
+      earlier.push(last);
+      if (last.querySelector(".message-check:checked")) expandedTurns.add(key);
+      const open = expandedTurns.has(key);
+      if (open && toggle.getAttribute("aria-expanded") === "false") for (const row of earlier) row.hidden = false;
+      last.hidden = !open;
+      toggle.setAttribute("aria-expanded",String(open));
+      toggle.replaceChildren(icon("chevron"),node("span",tr("中间回复","Earlier replies")+" · "+earlier.length));
+    }
+    last = card;
+  };
+}
+
+const contextMenu = node("div",null,"conversation-menu");
+contextMenu.hidden = true;
+contextMenu.setAttribute("role","menu");
+document.body.append(contextMenu);
+function dismissMenu() {
+  contextMenu.hidden = true;
+  contextMenu.replaceChildren();
+}
+document.addEventListener("pointerdown",e=>{
+  if (!contextMenu.contains(e.target)) dismissMenu();
+},true);
+window.addEventListener("blur",dismissMenu);
+window.addEventListener("resize",dismissMenu);
+document.addEventListener("scroll",e=>{
+  if (!contextMenu.contains(e.target)) dismissMenu();
+},true);
+document.addEventListener("keydown",e=>{
+  if (contextMenu.hidden) return;
+  if (e.key === "Escape") {
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    dismissMenu();
+  } else if (["ArrowDown","ArrowUp"].includes(e.key)) {
+    e.preventDefault();
+    const items = [...contextMenu.querySelectorAll("button:enabled")];
+    const i = items.indexOf(document.activeElement);
+    items[(i + (e.key==="ArrowDown"?1:-1)+items.length)%items.length]?.focus();
+  } else if (e.key==="Tab") dismissMenu();
+},true);
+document.addEventListener("contextmenu",e=>{
+  dismissMenu();
+  const row=e.target.closest("#rows .row[data-key]");
+  const panel=e.target.closest("#detail");
+  if ((!row && !panel) || e.target.closest("input,textarea,a,select,[contenteditable=true]")) return;
+  const session=row ? state.rows.find(item=>item.key===row.dataset.key) : detail?.session;
+  if (!session) return;
+  e.preventDefault();
+  const add=(name,fn,enabled=true,glyph="")=>{
+    const item=button(name,()=>{dismissMenu();fn();},enabled,glyph,glyph==="trash"?"btn-danger":"btn-ghost");
+    item.setAttribute("role","menuitem");
+    contextMenu.append(item);
+  };
+  const card=e.target.closest(".message");
+  const text=window.getSelection()?.toString();
+  if (text) add(tr("复制选中文字","Copy selection"),()=>copyText(text),true,"copy");
+  if (card?.querySelector(".message-check")) {
+    const idx=Number(card.dataset.messageIndex);
+    const msg=detail.messages[idx];
+    add(t("copyMessage"),()=>copyMessages([msg]),true,"copy");
+    add(pickedMessages.has(idx)?tr("取消选择","Deselect"):t("pickMessage"),()=>pickChat(card,false,!pickedMessages.has(idx)),true,"select");
+  }
+  if (panel && pickedMessages.size) add(format("copyPicked",{count:pickedMessages.size}),()=>copyMessages(chosenMessages()),true,"copy");
+  if (contextMenu.childElementCount) contextMenu.append(node("hr"));
+  const key=session.key;
+  if (canOrganize) add(tr("总结标题","Generate title"),()=>summarizeTitles(session),!!session.transcript&&!busy&&!jobReport?.Running,"bot");
+  if (canOrganize) add(t("rename"),()=>editTitle(session),true,"edit");
+  add(t("resume"),()=>action("resume",key),!!session.canResume,"play");
+  add(t("copyCommand"),()=>action("copyResume",key),!!session.resume,"copy");
+  add(t("copyId"),()=>action("copyID",key),!!session.id,"copy");
+  add(t("reveal"),()=>action("reveal",key),!!session.reveal,"folder");
+  contextMenu.append(node("hr"));
+  for (const type of ["md","json"]) add(t(type==="md"?"exportMarkdown":"exportJson"),()=>exportTranscript(session,type),!!session.transcript,"download");
+  if (canOrganize) add(archiveButton.textContent,()=>moveSessions([key]),!busy,"messages");
+  if (session.trash) add(t("trash"),()=>trash([key]),!busy,"trash");
+  contextMenu.hidden=false;
+  contextMenu.style.left=Math.max(8,Math.min(e.clientX,innerWidth-contextMenu.offsetWidth-8))+"px";
+  contextMenu.style.top=Math.max(8,Math.min(e.clientY,innerHeight-contextMenu.offsetHeight-8))+"px";
+});
+
+function refreshMessageSelection() {
+  if (!pickedMessages.size) messageAnchor = -1;
+  $("detail").classList.toggle("selecting-chat",!!pickedMessages.size);
+  const bar = $("detail").querySelector(".message-selection");
+  if (!bar) return;
+  const resized = bar.hidden !== !pickedMessages.size;
+  bar.hidden = !pickedMessages.size;
+  bar.replaceChildren();
+  if (!bar.hidden) bar.append(
+    button(format("copyPicked", {count:pickedMessages.size}), () => copyMessages(chosenMessages()), true, "copy", "btn-primary"),
+    button(t("cancel"), () => {
+      pickedMessages.clear();
+      for (const el of $("detail").querySelectorAll(".message-check:checked")) el.checked = false;
+      refreshMessageSelection();
+    }, true, "", "btn-ghost")
+  );
+  if (resized) fitMessages();
+}
+
+function exportTranscript(session, type) {
+  const chosen = session.key === selected ? chosenMessages() : [];
+  const dialog = node("dialog", null, "modal export-dialog");
+  const panel = node("div", null, "modal-form");
+  const note = node("p", t("chatExportHint"), "modal-note");
+  const actions = node("div", null, "modal-actions");
+  const controller = new AbortController();
+  const leave = () => { controller.abort(); closePanel(dialog); };
+  actions.append(button(t("cancel"), leave, true, "", "btn-ghost"),
+    button(t("exportFull"), () => { leave(); void action("export", session.key, {format:type}); }, true, "", "btn-secondary"),
+    button(t("exportChat"), () => save(), true, "", "btn-primary"));
+  if (chosen.length) actions.append(button(format("selectedMessages",{count:chosen.length}), () => save(chosen), true, "", "btn-secondary"));
+  panel.append(node("h2", t(type === "md" ? "exportMarkdown" : "exportJson"), "modal-title"), note, actions);
+  dialog.append(panel);
+  document.body.append(dialog);
+  dialog.onclose = () => { controller.abort(); dialog.remove(); };
+  dialog.showModal();
+
+  async function save(messages) {
+    try {
+      if (!messages) {
+        note.textContent = t("preparingChat");
+        for (const b of actions.querySelectorAll("button:not(:first-child)")) b.disabled = true;
+        const full = await request("detail", {key:session.key, offset:0, limit:0}, controller.signal);
+        if (!dialog.open || controller.signal.aborted) return;
+        if (full.more) throw new Error(t("unavailable"));
+        messages = full.messages || [];
+      }
+      const chat = messages.filter(m => chatMessage(m) && m.text?.trim()).map(({role,text}) => ({role,text}));
+      if (!chat.length) throw new Error(t("noChat"));
+      const content = type === "json" ? JSON.stringify({messages:chat}, null, 2) :
+        chat.map(m => "## " + roleName(m.role) + "\n\n" + m.text).join("\n\n") + "\n";
+      const name = (session.title || "Magpie").replace(/[^\p{L}\p{N} _-]/gu, "_").slice(0,60);
+      downloadFile(name + "-chat." + type, content);
+      leave();
+    } catch (error) {
+      note.textContent = error.message;
+      for (const b of actions.querySelectorAll("button")) b.disabled = false;
+    }
+  }
+}
+
+function downloadFile(name, content) {
+  const link = node("a");
+  link.href = URL.createObjectURL(new Blob([content], {type:"application/octet-stream"}));
+  link.download = name;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(link.href), 30000);
+}
+
 function messageCard(message, messageIndex = -1) {
   const hasHit = messageHasHit[messageIndex] === true;
   renderingQuery = hasHit ? detailSearchQuery : "";
   try {
     const card = buildMessageCard(message, hasHit);
     card.dataset.messageIndex = String(messageIndex);
+    const head = card.querySelector(".message-head");
+    if (head && chatMessage(message) && message.text?.trim()) {
+      const check = node("input", null, "message-check");
+      check.type = "checkbox";
+      check.title = t("pickMessage");
+      check.setAttribute("aria-label", check.title);
+      check.checked = pickedMessages.has(messageIndex);
+      check.onclick = event => pickChat(card,event.shiftKey,check.checked);
+      card.onmousedown = e => {
+        if (e.shiftKey && !e.target.closest("a,button,input")) e.preventDefault();
+      };
+      card.onclick = e => {
+        if (e.target.closest("a,button,input,label,summary,select,textarea") || (!e.shiftKey && window.getSelection()?.toString())) return;
+        if (pickedMessages.size || e.shiftKey || e.metaKey || e.ctrlKey) pickChat(card,e.shiftKey,!check.checked);
+      };
+      head.append(button(t("copyMessage"), () => copyMessages([message]), true, "copy", "btn-ghost icon-only message-copy"), check);
+    }
     return card;
   } finally {
     renderingQuery = "";
@@ -2009,7 +2742,9 @@ function buildMessageCard(message, hasHits) {
   else if (role === "assistant") iconName = "bot";
   else if (role === "tool") iconName = "tool";
   const avatar = node("span", null, "role-avatar");
-  avatar.append(icon(iconName));
+  if(role==="user") paintUserAvatar(avatar);
+  else if(role==="assistant") paintAssistantAvatar(avatar,String(message.model||detail?.session.model||""));
+  else avatar.append(icon(iconName));
   const copy = node("div", null, "role-copy");
   copy.append(node("span", roleName(role), "role-name"));
   const metadata = [];
@@ -2039,20 +2774,20 @@ function buildMessageCard(message, hasHits) {
   } else {
     renderMarkdown(body, raw);
   }
-  const isLong = raw.length > 1200 || raw.split(/\r?\n/).length > 18;
-  if (!isLong) {
-    card.append(head, body);
-    return card;
-  }
-
-  body.classList.add("collapsible", "is-collapsed");
   const toggle = node("button", null, "collapse-toggle");
+  toggle.hidden = true;
   toggle.type = "button";
   toggle.setAttribute("aria-expanded", "false");
   const toggleLabel = node("span", t("expand"));
   toggle.append(toggleLabel, icon("chevron"));
   toggle.onclick = () => {
+    const panel = $("detail");
     const collapsed = body.classList.toggle("is-collapsed");
+    if (collapsed) {
+      const top = panel.querySelector(".detail-sticky").getBoundingClientRect().bottom;
+      const y = panel.scrollTop + card.getBoundingClientRect().top - top - 8;
+      panel.scrollTo({top: Math.max(0, y), behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth"});
+    }
     toggle.setAttribute("aria-expanded", String(!collapsed));
     toggleLabel.textContent = collapsed ? t("expand") : t("collapse");
   };
@@ -2060,10 +2795,50 @@ function buildMessageCard(message, hasHits) {
   return card;
 }
 
+// One scroll owner for the conversation. Measure rendered Markdown rather
+// than guessing its height from the number of characters or newlines.
+const detailSize = new ResizeObserver(() => {
+  fitMessages();
+  scheduleDetailCheck();
+});
+
+function fitMessages(added) {
+  const panel = $("detail");
+  const sticky = panel.querySelector(".detail-sticky");
+  const header = panel.querySelector(".message-head");
+  if (!sticky || !header || !panel.clientHeight) return;
+  // Reserve the message heading, list inset and bottom padding. Only reserve
+  // space for the expand button if the entire message would not fit.
+  const available = Math.max(96, panel.clientHeight - sticky.offsetHeight - header.offsetHeight - 22);
+  const limit = (available - 34) + "px";
+  if (panel.style.getPropertyValue("--preview-height") !== limit)
+    panel.style.setProperty("--preview-height", limit);
+  const sizes = Array.from(added || panel.querySelectorAll(".message > .message-body"), body =>
+    [body, body.scrollHeight > available]);
+  for (const [body, long] of sizes) {
+    const button = body.nextElementSibling;
+    if (!button?.classList.contains("collapse-toggle")) continue;
+    button.hidden = !long;
+    body.classList.toggle("is-collapsed", long && button.getAttribute("aria-expanded") !== "true");
+  }
+}
+
 function drawDetail({ resetScroll = false, jumpToSearch = true, minimumShown = 0, match = 0 } = {}) {
   const panel = $("detail");
   const previousScroll = panel.scrollTop;
+  if (messageOwner !== selected || !detail) {
+    pickedMessages.clear();
+    expandedTurns.clear();
+    messageAnchor = -1;
+  }
+  panel.classList.toggle("selecting-chat",!!pickedMessages.size);
+  messageOwner = selected;
+  for (const [i, m] of pickedMessages) {
+    const current = detail?.messages?.[i];
+    if (!current || !chatMessage(current) || current.role !== m.role || current.text !== m.text) pickedMessages.delete(i);
+  }
   loadMoreMessages = null;
+  detailSize.disconnect();
   panel.replaceChildren();
   let searchTarget = null;
   detailSearchMatches = [];
@@ -2153,9 +2928,9 @@ function drawDetail({ resetScroll = false, jumpToSearch = true, minimumShown = 0
     const actions = node("div", null, "action-bar");
     const divider = node("span", null, "action-divider");
     divider.setAttribute("aria-hidden", "true");
-    const exportMd = button("MD", () => void action("export", session.key, { format: "md" }), !!session.transcript, "download", "btn-ghost btn-compact-label", "exportUnavailable");
+    const exportMd = button("MD", () => exportTranscript(session, "md"), !!session.transcript, "download", "btn-ghost btn-compact-label", "exportUnavailable");
     if (session.transcript) { exportMd.title = t("exportMarkdown"); exportMd.setAttribute("aria-label", t("exportMarkdown")); }
-    const exportJson = button("JSON", () => void action("export", session.key, { format: "json" }), !!session.transcript, "code", "btn-ghost btn-compact-label", "exportUnavailable");
+    const exportJson = button("JSON", () => exportTranscript(session, "json"), !!session.transcript, "code", "btn-ghost btn-compact-label", "exportUnavailable");
     if (session.transcript) { exportJson.title = t("exportJson"); exportJson.setAttribute("aria-label", t("exportJson")); }
     const mode = node("label", null, "switch chat-only");
     mode.title = t("chatOnlyHint");
@@ -2176,7 +2951,8 @@ function drawDetail({ resetScroll = false, jumpToSearch = true, minimumShown = 0
         try { localStorage.setItem(chatPreference, String(chatOnly)); } catch {}
       } else savePreference({ chatOnly });
       drawDetail({ jumpToSearch: false, minimumShown: index + 1, resetScroll: true });
-      const target = panel.querySelector(`.message[data-message-index="${index}"]`);
+      let target = panel.querySelector(`.message[data-message-index="${index}"]`);
+      while (target?.hidden) target = target.nextElementSibling;
       if (target && wasScrolled) panel.scrollTop += target.getBoundingClientRect().top - panel.querySelector(".detail-sticky").getBoundingClientRect().bottom - offset;
       panel.querySelector(".chat-only input")?.focus({ preventScroll: true });
     };
@@ -2186,10 +2962,7 @@ function drawDetail({ resetScroll = false, jumpToSearch = true, minimumShown = 0
       button(t("copyCommand"), () => void action("copyResume", session.key), !!session.resume, "copy", "btn-secondary", "resumeUnavailable"),
       divider,
       button(t("copyId"), () => void action("copyID", session.key), !!session.id, "copy", "btn-ghost icon-only", "unavailable"),
-      button(t("rename"), async () => {
-        const title = await ask(t("name"), session.title || "");
-        if (title !== null && title.trim()) void action("rename", session.key, { title: title.trim() });
-      }, !!session.rename, "edit", "btn-ghost icon-only", "renameUnavailable"),
+      button(t("rename"), () => editTitle(session), canOrganize, "edit", "btn-ghost icon-only", "renameUnavailable"),
       button(t("reveal"), () => void action("reveal", session.key), !!session.reveal, "folder", "btn-ghost icon-only", "revealUnavailable"),
       exportMd,
       exportJson, mode,
@@ -2199,7 +2972,9 @@ function drawDetail({ resetScroll = false, jumpToSearch = true, minimumShown = 0
     const heading = node("div", null, "detail-heading");
     heading.append(titleNode, activityWrap);
     kicker.append(metaLine, stickyId);
-    sticky.append(heading, kicker, actions);
+    const selection = node("div", null, "message-selection");
+    selection.hidden = true;
+    sticky.append(heading, kicker, actions, selection);
     content.append(sticky);
     const query = searchQuery();
     detailSearchQuery = query;
@@ -2226,6 +3001,7 @@ function drawDetail({ resetScroll = false, jumpToSearch = true, minimumShown = 0
     } else {
       const messages = node("div", null, "message-list");
       content.append(messages);
+      const fold = chatOnly && !needle ? turnFolder() : null;
       let shown = 0;
       let loadingBatch = false;
       const current = detail;
@@ -2237,14 +3013,15 @@ function drawDetail({ resetScroll = false, jumpToSearch = true, minimumShown = 0
         try {
           if (shown >= current.messages.length && current.more) {
             const next = await request("detail", {
-              key: session.key, offset: shown, limit: MESSAGE_BATCH
+              key: session.key, offset: shown, limit: messageBatch()
             }, detailAbort.signal);
             if (current !== detail || !more.isConnected) return;
+            if (next.more && !next.messages.length) throw new Error(t("unavailable"));
             current.messages.push(...next.messages);
             current.more = next.more;
           }
           appendMessages();
-          setStatus(format("loadedMore", { shown }), "neutral");
+          if (!more.hidden) setStatus(format("loadedMore", { shown }), "neutral");
         } catch (error) {
           if (error.name !== "AbortError" && more.isConnected) setStatus(error.message, "error");
         } finally {
@@ -2264,17 +3041,20 @@ function drawDetail({ resetScroll = false, jumpToSearch = true, minimumShown = 0
               marks.push(hit);
             }
           }
+          fold?.(card,current.messages[shown]);
           batch.append(card);
         }
+        const added = messages.isConnected ? batch.querySelectorAll(".message > .message-body") : null;
         messages.append(batch);
+        if (added?.length) fitMessages(added);
         more.hidden = shown >= current.messages.length && !current.more;
         if (more.hidden) {
           loadMoreMessages = null;
           if (!messages.childElementCount) messages.append(node("p", t("noChat"), "chat-empty"));
-        } else if (chatOnly) {
-          requestAnimationFrame(() => {
-            if (more.isConnected && panel.scrollHeight <= panel.clientHeight + 40) void fetchMore();
-          });
+        } else {
+          // A whole batch can be hidden by chat-only mode. No new scroll
+          // event fires in that case, so check the remaining distance again.
+          scheduleDetailCheck();
         }
       }
       appendMessages();
@@ -2290,6 +3070,10 @@ function drawDetail({ resetScroll = false, jumpToSearch = true, minimumShown = 0
       content.append(more);
     }
     panel.append(content);
+    detailSize.observe(panel);
+    detailSize.observe(sticky);
+    if (pickedMessages.size) refreshMessageSelection();
+    else fitMessages();
     const total = detailSearchMatches.length;
     currentSearchMatch = Math.min(match, Math.max(0, total - 1));
     ensureRendered(Math.max(minimumShown - 1, detailSearchMatches[currentSearchMatch] ?? -1));
@@ -2358,15 +3142,7 @@ async function action(op, key, args = {}) {
   try {
     const result = await request("action", { op, key, terminal: $("terminal").value, ...args });
     if (result.text != null && !await copyText(result.text)) throw new Error(t("copyFailed"));
-    if (result.filename) {
-      const blob = new Blob([result.content], { type: "application/octet-stream" });
-      const url = URL.createObjectURL(blob);
-      const link = node("a");
-      link.href = url;
-      link.download = result.filename;
-      link.click();
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
-    }
+    if (result.filename) downloadFile(result.filename, result.content);
     if (op !== "deletePermanent") setStatus(result.path ? `${t("done")} · ${result.path}` : t("done"), "success");
     if (op === "rename") {
       detailCache.delete(key);
@@ -2509,6 +3285,10 @@ document.addEventListener("keydown", event => {
     closeSettings(true);
     return;
   }
+  if (event.key === "Escape" && pickedMessages.size && !document.querySelector("dialog[open]")) {
+    $("detail").querySelector(".message-selection button:last-child")?.click();
+    return;
+  }
   if (event.key === "Escape" && isBatchSelectionActive() && $("sourceMenu").hidden && $("agentMenu").hidden && !document.querySelector("dialog[open]")) {
     if (sweep?.active) finishSweep(true);
     else setBatchMode(false);
@@ -2606,6 +3386,7 @@ $("prev").onclick = () => {
   }
 };
 $("next").onclick = () => {
+  if (state.streaming) return void appendRemoteRows();
   const pages = Math.max(1, Math.ceil(state.total / state.pageSize));
   if (page + 1 < pages) {
     page++;
@@ -2615,21 +3396,23 @@ $("next").onclick = () => {
 $("bulk").onclick = () => void trash([...picked]);
 
 let detailScrollFrame = 0;
-$("detail").addEventListener("scroll", () => {
+function scheduleDetailCheck() {
   if (detailScrollFrame) return;
   detailScrollFrame = requestAnimationFrame(() => {
     detailScrollFrame = 0;
     if (!loadMoreMessages) return;
     const panel = $("detail");
-    if (panel.scrollHeight - panel.scrollTop - panel.clientHeight <= 220) loadMoreMessages();
+    if (panel.scrollHeight - panel.scrollTop - panel.clientHeight <= (selectedSource ? 600 : 220)) loadMoreMessages();
   });
-}, { passive: true });
+}
+$("detail").addEventListener("scroll", scheduleDetailCheck, {passive:true});
 
 let lastHistoryCheck = 0;
 function checkHistory() {
   if (!sweep && $("auto").checked && !busy && !switchingSource && !listAbort && !document.hidden) {
     const now = performance.now();
-    if (now - lastHistoryCheck < 1000) return;
+    if (state.fetching || (selectedSource && (previewBusy || detailLoading || (state.streaming && $("rows").scrollTop > 100)))) return;
+    if (now - lastHistoryCheck < (selectedSource ? 30000 : 1000)) return;
     lastHistoryCheck = now;
     void load(true, { keepScroll: true, silent: true });
   }
@@ -2712,7 +3495,7 @@ function loadSourceAccounts(source) {
   if (cached && Date.now() - accountUpdated.get(source) < 60000) return Promise.resolve(cached);
   const login = sourceInfo.servers.find(item => item.id === source);
   if (login && sourceInfo.disconnected?.includes(source)) return Promise.resolve([]);
-  if (/\/bin\/reader-v(?:025|031|032(?:-search)?)$/.test(login?.binary)) return Promise.resolve([{name:login.user}]);
+  if (/\/bin\/reader-v(?:025|031|032(?:-search)?|033(?:-fts|-org|-title)?)$/.test(login?.binary)) return Promise.resolve([{name:login.user}]);
   if (!source && !sourceInfo.multiUser) return Promise.resolve([sourceInfo.current]);
   if (sourceAccountRequests.has(source)) return sourceAccountRequests.get(source);
   sourceAccountErrors.delete(source);
@@ -2968,6 +3751,7 @@ async function switchGroup(key, group) {
   if (!users.size) { renderSources(); setStatus(t("sshOffline"), "error"); return; }
   resetSourceView();
   selectedSource = group.logins[0].id;
+  lastHistoryCheck = performance.now();
   selectedAccount = "";
   selectedGroup = {key, name:group.name, members:[...users].map(([account, source]) => ({account,source}))};
   renderSources();
@@ -2981,6 +3765,7 @@ async function switchSource(source, account) {
   resetSourceView();
   selectedGroup = null;
   selectedSource = source;
+  lastHistoryCheck = performance.now();
   const defaultUser = source ? sourceInfo.servers.find(server => server.id === source)?.user : sourceInfo.current.name;
   selectedAccount = account || defaultUser || "";
   renderSources();
@@ -3016,7 +3801,7 @@ function closePanel(dialog) {
   if (matchMedia("(prefers-reduced-motion: reduce)").matches || !dialog.animate) return dialog.close();
   dialog.classList.add("closing");
   dialog.firstElementChild.inert = true;
-  const exit = dialog.animate([{opacity:1, transform:"none"}, {opacity:0, transform:"translateY(5px) scale(.985)"}],
+  const exit = dialog.animate([{opacity:1, transform:"none"}, {opacity:0, transform:"translateY(3px) scale(.99)"}],
     {duration:135, easing:"ease-in", fill:"forwards"});
   exit.finished.then(() => dialog.close(), () => dialog.close());
 }
@@ -3180,7 +3965,7 @@ async function addServer(existing) {
     switchingSource = false;
     invalidateAccounts(saved.id);
     await switchSource(saved.id, saved.user);
-    if (/\/bin\/reader-v(?:025|031|032(?:-search)?)$/.test(saved.binary) && statusTone !== "error") setStatus(t("sshPrivate"), "success");
+    if (/\/bin\/reader-v(?:025|031|032(?:-search)?|033(?:-fts|-org|-title)?)$/.test(saved.binary) && statusTone !== "error") setStatus(t("sshPrivate"), "success");
   } catch (error) {
     switchingSource = false;
     renderSources();
@@ -3455,6 +4240,7 @@ async function initialize() {
   }
   if (!token) await authenticate();
   const sources = request("sources", {}).catch(error => ({error}));
+  if(canOrganize)try{titlePrefs=await request("organize",{op:"titlePrefs"});}catch(e){setStatus(e.message,"error");}
   try {
     const preferences = await request("preferences", {});
     language = preferences.language === "en" || preferences.language === "zh" ? preferences.language : language;
@@ -3477,6 +4263,7 @@ async function initialize() {
   } catch (error) { setStatus(error.message, "error"); }
   await load(true, { resetScroll: true });
   if (!selected && !detailLoading) drawDetail();
+  if(canOrganize) void watchTitles();
   setInterval(checkHistory, 5000);
   window.addEventListener("focus", checkHistory);
   window.addEventListener("pageshow", checkHistory);

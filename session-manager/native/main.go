@@ -29,6 +29,7 @@ import (
 
 const defaultAddress = "127.0.0.1:48237"
 const pageSize = 60
+const streamSize = 16
 
 var mainstreamAgentIDs = map[string]bool{
 	"claude":         true,
@@ -58,9 +59,16 @@ var mainstreamAgentIDs = map[string]bool{
 }
 
 type input struct {
-	PermanentUsers                                                        []string `json:"permanentUsers,omitempty"`
-	ChatOnly                                                              *bool    `json:"chatOnly,omitempty"`
-	Members                                                               []member `json:"members,omitempty"`
+	TitlePrefs                                                            *titleSettings `json:"titlePrefs,omitempty"`
+	BackupTitle                                                           bool
+	generated                                                             bool
+	Archived, Force                                                       bool
+	Model, Sample                                                         string
+	Notes                                                                 map[string]annotation `json:"notes,omitempty"`
+	MemberOffsets                                                         map[string]int        `json:"memberOffsets,omitempty"`
+	PermanentUsers                                                        []string              `json:"permanentUsers,omitempty"`
+	ChatOnly                                                              *bool                 `json:"chatOnly,omitempty"`
+	Members                                                               []member              `json:"members,omitempty"`
 	Agent, Query, SearchScope, Key, Op, Title, Format, Terminal, Language string
 	Source, Account                                                       string
 	Server                                                                remoteServer
@@ -122,12 +130,8 @@ type summaryCacheEntry struct {
 	text     string
 }
 
-type searchResult struct {
-	revision, query, scope string
-	found                  bool
-}
-
 type manager struct {
+	index             searchIndex
 	readOnly          bool
 	mu                sync.RWMutex
 	refreshMu         sync.Mutex
@@ -142,13 +146,13 @@ type manager struct {
 	trashable         map[string]bool
 	trashDirs         map[string]string
 	summaryCache      map[string]summaryCacheEntry
-	searchCache       map[string]searchResult
 	stateDir          string
 	scanned           time.Time
 	prefs             preferences
 }
 
 type managerView struct {
+	notes             map[string]annotation
 	allowTrash        bool
 	readOnly          bool
 	items             map[string]*sessions.Managed
@@ -301,12 +305,9 @@ func (m *manager) refreshOnce() {
 	m.trashDirs = dirs
 	m.scanned = scanned
 	m.mu.Unlock()
+	m.scheduleIndex()
 
 	m.summaryMu.Lock()
-	maps.DeleteFunc(m.searchCache, func(key string, _ searchResult) bool {
-		_, exists := nextItems[key]
-		return !exists
-	})
 	for key := range m.summaryCache {
 		if _, ok := nextItems[key]; !ok {
 			delete(m.summaryCache, key)
@@ -323,6 +324,9 @@ func validTime(t time.Time) *time.Time {
 }
 
 func (v managerView) displayTitle(s sessions.Managed) string {
+	if a := v.notes[keyOf(s)]; a.Title != "" {
+		return a.Title
+	}
 	title := v.titles[keyOf(s)]
 	if title == "" {
 		title = s.Title
@@ -429,13 +433,16 @@ func sessionRevision(s sessions.Managed) string {
 	return hex.EncodeToString(hash[:16])
 }
 
-func (m *manager) summary(s sessions.Managed, revision string) string {
+func (m *manager) summary(s sessions.Managed, revision string, cachedOnly bool) string {
 	key := keyOf(s)
 	m.summaryMu.Lock()
 	entry, ok := m.summaryCache[key]
 	m.summaryMu.Unlock()
 	if ok && entry.revision == revision {
 		return entry.text
+	}
+	if cachedOnly {
+		return ""
 	}
 	text := summarize(s)
 	m.summaryMu.Lock()
@@ -447,7 +454,7 @@ func (m *manager) summary(s sessions.Managed, revision string) string {
 	return text
 }
 
-func (m *manager) matches(ctx context.Context, v managerView, s sessions.Managed, q, scope string) bool {
+func (m *manager) matches(ctx context.Context, v managerView, s sessions.Managed, q, scope string, skip map[string]string) bool {
 	if q == "" {
 		return true
 	}
@@ -455,30 +462,20 @@ func (m *manager) matches(ctx context.Context, v managerView, s sessions.Managed
 		return strings.Contains(strings.ToLower(v.displayTitle(s)), q)
 	}
 	if scope != "chat" {
-		for _, field := range []string{s.Title, s.Cwd, s.ID, v.titles[keyOf(s)]} {
+		for _, field := range []string{v.displayTitle(s), s.Cwd, s.ID, v.titles[keyOf(s)]} {
 			if strings.Contains(strings.ToLower(field), q) {
 				return true
 			}
 		}
 	}
-	// Codex rollouts are standalone. Database and branch readers can depend
-	// on other files, so their transcript matches must be checked afresh.
-	key := keyOf(s)
-	revision := ""
-	if s.Agent == "codex" && len(q) <= 256 {
-		if info, err := os.Stat(s.Path); err == nil && info.Mode().IsRegular() {
-			revision = fileRevision(s.Path, info)
-			m.summaryMu.Lock()
-			cached, ok := m.searchCache[key]
-			m.summaryMu.Unlock()
-			if ok && cached.scope == scope && cached.revision == revision && (cached.query == q || !cached.found && strings.Contains(q, cached.query)) {
-				return cached.found
-			}
+	if len(skip) > 0 {
+		if rev := skip[indexKey(s)]; rev != "" && rev == indexRevision(s) {
+			return false
 		}
 	}
 	found := false
-	err := sessions.ManagerParts(s.Session, func(p sessions.Part) bool {
-		if ctx.Err() != nil {
+	_ = sessions.ManagerParts(s.Session, func(p sessions.Part) bool {
+		if found || ctx.Err() != nil {
 			return false
 		}
 		if scope == "chat" && ((p.Role != "user" && p.Role != "assistant") || (p.Kind != "" && p.Kind != "text")) {
@@ -487,36 +484,51 @@ func (m *manager) matches(ctx context.Context, v managerView, s sessions.Managed
 		found = strings.Contains(p.Text, q) || strings.Contains(strings.ToLower(p.Text), q)
 		return !found
 	})
-	if revision != "" && err == nil && ctx.Err() == nil && revision == summaryRevision(s) {
-		m.summaryMu.Lock()
-		if m.searchCache == nil {
-			m.searchCache = make(map[string]searchResult)
-		}
-		m.searchCache[key] = searchResult{scope: scope, revision: revision, query: q, found: found}
-		m.summaryMu.Unlock()
-	}
 	return found
 }
 
 func (m *manager) list(in input, r *http.Request) any {
-	m.ensureFresh(in.Refresh)
+	// Discover newly created sessions even when automatic refresh is off.
+	// Later pages reuse this snapshot, as do title-only filters.
+	m.ensureFresh(in.Refresh || (in.Query != "" && in.SearchScope != "title" && in.Page == 0))
 	v := m.snapshot()
+	v.notes = in.Notes
 	v.readOnly = v.readOnly || in.readOnly
 	v.allowTrash = in.allowTrash
 
+	if in.Op == "previews" {
+		rows := []row{}
+		for _, key := range in.Keys[:min(6, len(in.Keys))] {
+			if r.Context().Err() != nil {
+				break
+			}
+			if item := v.items[key]; item != nil {
+				rev := sessionRevision(*item)
+				rows = append(rows, row{Key: key, Revision: rev, Last: m.summary(*item, rev, false)})
+			}
+		}
+		return memberPage{Rows: rows}
+	}
 	query := strings.ToLower(in.Query)
 	matches := v.byTime
 	if in.Grouped {
 		matches = v.byProject
 	}
-	if in.Agent != "" || query != "" {
+	if in.Agent != "" || query != "" || in.Archived || len(in.Notes) > 0 {
 		filtered := make([]*sessions.Managed, 0, len(matches))
 		ctx := r.Context()
+		var skip map[string]string
+		if query != "" && in.SearchScope != "title" {
+			skip = m.exclusions(ctx, query)
+		}
 		for _, s := range matches {
 			if ctx.Err() != nil {
 				break
 			}
-			if (in.Agent == "" || in.Agent == v.displayedAgent(*s)) && m.matches(ctx, v, *s, query, in.SearchScope) {
+			if in.Notes[keyOf(*s)].Archived != in.Archived {
+				continue
+			}
+			if (in.Agent == "" || in.Agent == v.displayedAgent(*s)) && m.matches(ctx, v, *s, query, in.SearchScope, skip) {
 				filtered = append(filtered, s)
 			}
 		}
@@ -548,13 +560,17 @@ func (m *manager) list(in input, r *http.Request) any {
 		}
 	}
 	p := min(max(in.Page, 0), len(matches)/pageSize)
-	rows := make([]row, 0, min(len(matches), pageSize))
-	for _, s := range matches[p*pageSize : min((p+1)*pageSize, len(matches))] {
+	start, size := p*pageSize, pageSize
+	if in.Op == "stream" {
+		start, size = min(max(0, in.Offset), len(matches)), streamSize
+	}
+	rows := make([]row, 0, min(len(matches), size))
+	for _, s := range matches[start:min(start+size, len(matches))] {
 		if r.Context().Err() != nil {
 			break
 		}
 		item := m.row(v, *s, "")
-		item.Last = m.summary(*s, item.Revision)
+		item.Last = m.summary(*s, item.Revision, in.Op == "stream")
 		rows = append(rows, item)
 	}
 	// The open conversation can move off the current page as other rows arrive.
@@ -562,7 +578,7 @@ func (m *manager) list(in input, r *http.Request) any {
 	if selected, ok := v.items[in.Key]; ok {
 		selectedRevision = sessionRevision(*selected)
 	}
-	return memberPage{PermanentOnly: in.allowTrash && missingTrash(), Rows: rows, Agents: v.agents, Projects: projects, Total: len(matches), All: len(v.items), PageSize: pageSize, SelectedRevision: selectedRevision, ReadOnly: v.readOnly, RemoteTrash: v.allowTrash}
+	return memberPage{PermanentOnly: in.allowTrash && missingTrash(), Rows: rows, Agents: v.agents, Projects: projects, Total: len(matches), All: len(v.items), PageSize: size, SelectedRevision: selectedRevision, ReadOnly: v.readOnly, RemoteTrash: v.allowTrash}
 }
 
 func (m *manager) find(v managerView, key string) (sessions.Managed, error) {
@@ -867,6 +883,9 @@ func (m *manager) moveToTrash(keys []string, permanent bool) error {
 
 func (m *manager) action(in input) (map[string]string, error) {
 	result := map[string]string{}
+	if in.Op == "nativeTitle" {
+		return m.writeNativeTitle(in)
+	}
 	if in.Op == "deletePermanent" && !in.allowTrash {
 		return nil, errors.New("permanent deletion requires an authorized SSH reader")
 	}
@@ -957,6 +976,7 @@ func (m *manager) dispatch(path string, in input, r *http.Request) (any, error) 
 		if err != nil {
 			return nil, err
 		}
+		v.notes = in.Notes
 		return m.detail(r.Context(), v, s, in.Offset, in.Limit)
 	case "/api/action":
 		return m.action(in)

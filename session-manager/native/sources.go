@@ -30,11 +30,8 @@ import (
 
 const remoteHelper = "/usr/local/bin/magpie-session-manager"
 const legacyPrivate = "/.local/share/magpie-session-manager/bin/reader"
-const private031 = legacyPrivate + "-v031"
-const previousPrivate = legacyPrivate + "-v025"
-const privateReaderSuffix = legacyPrivate + "-v032-search"
-const previousSystem = remoteHelper + "-v025"
-const systemReader = remoteHelper + "-v032-search"
+const privateReaderSuffix = legacyPrivate + "-v033-title"
+const systemReader = remoteHelper + "-v033-title"
 
 var accountName = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.@-]*\$?$`)
 var sshHost = regexp.MustCompile(`^[A-Za-z0-9:][A-Za-z0-9.:%_-]*$`)
@@ -480,11 +477,19 @@ func sshError(operation string, err error) error {
 	return fmt.Errorf("%s: %w", operation, err)
 }
 
-func (s remoteServer) oldReader() bool {
-	return strings.HasSuffix(s.Binary, legacyPrivate) || (strings.HasSuffix(s.Binary, previousPrivate) || strings.HasSuffix(s.Binary, private031) || strings.HasSuffix(s.Binary, legacyPrivate+"-v032")) || s.User == "root" && (s.Binary == remoteHelper+"-v032" || s.Binary == remoteHelper+"-v031" || s.Binary == previousSystem || s.Binary == remoteHelper)
+func (s remoteServer) legacyReader(privateOnly bool) bool {
+	for _, suffix := range []string{"", "-v025", "-v031", "-v032", "-v032-search", "-v033", "-v033-fts", "-v033-org"} {
+		if strings.HasSuffix(s.Binary, legacyPrivate+suffix) || (!privateOnly && s.User == "root" && s.Binary == remoteHelper+suffix) {
+			return true
+		}
+	}
+	return false
 }
+
+func (s remoteServer) oldReader() bool { return s.legacyReader(false) }
+
 func (s remoteServer) privateReader() bool {
-	return (strings.HasSuffix(s.Binary, previousPrivate) || strings.HasSuffix(s.Binary, private031) || strings.HasSuffix(s.Binary, legacyPrivate+"-v032")) || strings.HasSuffix(s.Binary, privateReaderSuffix) || strings.HasSuffix(s.Binary, legacyPrivate)
+	return strings.HasSuffix(s.Binary, privateReaderSuffix) || s.legacyReader(true)
 }
 
 func (s remoteServer) accounts(ctx context.Context) ([]account, error) {
@@ -706,6 +711,7 @@ func (w *sourceWorker) request(ctx context.Context, request workerRequest) (any,
 }
 
 type sourceRegistry struct {
+	jobs      titleQueue
 	vaultKey  []byte
 	manager   *manager
 	protected atomic.Bool
@@ -968,6 +974,20 @@ func (s *sourceRegistry) route(r *http.Request, in input) (any, error) {
 	case "/api/list", "/api/detail", "/api/action":
 	default:
 		return nil, errors.New("unknown route")
+	}
+	if path == "/api/list" || path == "/api/detail" {
+		c, e := s.notes()
+		if e != nil {
+			return nil, e
+		}
+		in.Notes = c[s.shelf(in)]
+		if path == "/api/detail" {
+			a, ok := in.Notes[in.Key]
+			in.Notes = nil
+			if ok {
+				in.Notes = map[string]annotation{in.Key: a}
+			}
+		}
 	}
 	if in.Source == "" && (in.Account == "" || in.Account == s.current.Name) {
 		return s.manager.dispatch(path, in, r)

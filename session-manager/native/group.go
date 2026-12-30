@@ -110,6 +110,21 @@ func (s *sourceRegistry) memberList(r *http.Request, in input, m member) (member
 	if !strings.HasPrefix(in.Key, m.prefix()) {
 		query.Key = ""
 	}
+	if in.Op == "previews" {
+		for _, key := range in.Keys[:min(len(in.Keys), 6)] {
+			if raw, ok := strings.CutPrefix(key, m.prefix()); ok {
+				query.Keys = append(query.Keys, raw)
+			}
+		}
+		if len(query.Keys) == 0 {
+			return memberPage{}, nil
+		}
+	}
+	// Advance each reader only by entries consumed by the merged timeline.
+	if in.Op == "stream" {
+		query.Offset = max(0, in.MemberOffsets[m.Account])
+		query.MemberOffsets = nil
+	}
 	var first memberPage
 	for page := 0; ; page++ {
 		if err := r.Context().Err(); err != nil {
@@ -131,6 +146,23 @@ func (s *sourceRegistry) memberList(r *http.Request, in input, m member) (member
 			first = next
 		} else {
 			first.Rows = append(first.Rows, next.Rows...)
+		}
+		if in.Op == "previews" {
+			break
+		}
+		if in.Op == "stream" {
+			if first.PageSize == streamSize {
+				break
+			}
+			// Legacy readers ignore offsets. Only continue through the requested window.
+			start := min(query.Offset, max(0, first.Total))
+			end := start + min(streamSize, max(0, first.Total-start))
+			if len(first.Rows) >= end || len(next.Rows) == 0 {
+				first.Rows = first.Rows[min(start, len(first.Rows)):min(end, len(first.Rows))]
+				break
+			}
+			query.Refresh = false
+			continue
 		}
 		// Older readers ignore the selection operation and return normal pages.
 		if next.Selection != nil || len(next.Rows) == 0 || len(first.Rows) >= first.Total || (in.Op != "selection" && page >= in.Page) {
@@ -243,8 +275,13 @@ func (s *sourceRegistry) groupList(r *http.Request, in input) (any, error) {
 		}
 		return a.Key < b.Key
 	})
-	start := max(0, min(in.Page, len(rows)/pageSize)) * pageSize
-	return memberPage{PermanentUsers: permanentUsers, Rows: rows[start:min(start+pageSize, len(rows))], Projects: projects, Agents: agents, Total: total, All: all, PageSize: pageSize, SelectedRevision: revision, Warning: warning, ReadOnly: !writable, RemoteTrash: in.Source != "" && writable}, nil
+	size := pageSize
+	if in.Op == "stream" {
+		size = streamSize
+		in.Page = 0
+	}
+	start := max(0, min(in.Page, len(rows)/size)) * size
+	return memberPage{PermanentUsers: permanentUsers, Rows: rows[start:min(start+size, len(rows))], Projects: projects, Agents: agents, Total: total, All: all, PageSize: size, SelectedRevision: revision, Warning: warning, ReadOnly: !writable, RemoteTrash: in.Source != "" && writable}, nil
 }
 
 func (s *sourceRegistry) groupRoute(r *http.Request, in input) (any, error) {
